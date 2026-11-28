@@ -1567,35 +1567,109 @@ export function MapCanvas(props: MapCanvasProps) {
       callback(area);
     };
 
-    // Fase 3 — quando há um bbox de área definido, voa até ele antes de capturar.
-    // Os tiles da região podem não estar carregados se o usuário estava em outro local.
-    // fitBounds dispara uma animação de fly; o idle subsequente garante que os tiles
-    // terminaram de carregar antes de fazerCaptura() ser chamado.
-    const areaBboxParaFly = propsRef.current.areaBdgd?.bbox;
-    if (areaBboxParaFly) {
-      const { oeste, sul, leste, norte } = areaBboxParaFly;
-      // minZoom 15: tiles de detalhe (postes, segmentos, trafos) só existem nesse zoom+.
-      // Sem isso, o fitBounds pode resultar em zoom < 15 e querySourceFeatures retorna
-      // apenas o que está no cache de tiles de overview (sem features individuais).
-      map.fitBounds([oeste, sul, leste, norte] as [number, number, number, number], { padding: 60, maxZoom: 17, minZoom: 15 });
-      // Não faz captura imediata — aguarda idle após o fly (tiles da área carregam durante a animação)
-    } else {
-      // Sem área definida: captura imediata (tiles do viewport atual já estão no cache)
-      fazerCaptura();
-    }
+    // Fase 3 — carrega tiles de TODA a área antes de capturar.
+    //
+    // Problema: querySourceFeatures (PMTiles vector source) só retorna features de tiles
+    // que já foram carregados no cache do browser. Tiles fora do viewport nunca entram no
+    // cache, tornando impossível criar projetos grandes com um único fitBounds.
+    //
+    // Solução: varredura sistemática do bbox por seções de ~4 tiles (≈ 4.8 km a ~22° S).
+    // Para cada seção, `jumpTo` posiciona o viewport e aguarda `idle` (tiles carregados).
+    // Ao final, querySourceFeatures retorna features de TODOS os tiles do bbox.
+    //
+    // O bbox de captura usa a mesma hierarquia de fazerCaptura():
+    // capturaBboxRef (prancha-flow) > areaBdgd.bbox (recaptura de área existente)
+    const _capBbox = capturaBboxRef.current;
+    const _areaBbox = propsRef.current.areaBdgd?.bbox;
+    const bboxParaCaptura = _capBbox
+      ? { oeste: _capBbox[0], sul: _capBbox[1], leste: _capBbox[2], norte: _capBbox[3] }
+      : _areaBbox ?? null;
 
-    // Captura no próximo idle — cobre ambos os casos:
-    // - com areaBbox: idle dispara após o fly+load dos tiles da nova área
-    // - sem areaBbox: idle dispara após possível race condition de PMTiles (ver comentário original)
-    // Fallback de 15 s caso idle não dispare (ex: área sem tiles ou animação muito longa).
-    const temFonteMT = !!map.getSource(BDGD_SRC.redeMT);
-    if (temFonteMT || areaBboxParaFly) {
-      const onIdle = () => { clearTimeout(fallbackTimer); fazerCaptura(); };
-      // Timeout de segurança: após 15 s encerra a espera
-      const fallbackTimer = setTimeout(() => { map.off("idle", onIdle); }, 15000);
-      map.once("idle", onIdle);
-      return () => { cancelado = true; clearTimeout(fallbackTimer); map.off("idle", onIdle); };
-    }
+    /** Aguarda o mapa ficar idle, com timeout de segurança. */
+    const aguardarIdle = (maxMs: number): Promise<void> =>
+      new Promise((resolve) => {
+        const timer = setTimeout(resolve, maxMs);
+        map.once("idle", () => { clearTimeout(timer); resolve(); });
+      });
+
+    /**
+     * Varre o bbox por seções de STEP×STEP tiles em zoom 15, garantindo que todos os
+     * tiles da área sejam carregados no cache antes de querySourceFeatures ser chamado.
+     */
+    const varrerTilesBbox = async (bbox: { oeste: number; sul: number; leste: number; norte: number }) => {
+      const ZOOM = 15;
+      const STEP = 4;    // seção de 4×4 tiles ≈ 4.8 km × 4.8 km a ~22° S
+      const N = 1 << ZOOM; // 2^15 = 32768
+
+      // Coordenadas geográficas → índice de tile Web Mercator
+      const lngToTx = (lng: number) => Math.floor((lng + 180) / 360 * N);
+      const latToTy = (lat: number) => {
+        const r = lat * Math.PI / 180;
+        return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * N);
+      };
+      // Índice de tile → coordenada geográfica do CENTRO do tile
+      const txToLng = (tx: number) => (tx + 0.5) / N * 360 - 180;
+      const tyToLat = (ty: number) => {
+        const n = Math.PI - 2 * Math.PI * (ty + 0.5) / N;
+        return 180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+      };
+
+      const txMin = lngToTx(bbox.oeste);
+      const txMax = lngToTx(bbox.leste);
+      const tyMin = latToTy(bbox.norte); // y menor = norte (tiles crescem para sul)
+      const tyMax = latToTy(bbox.sul);   // y maior = sul
+
+      const nSecX = Math.ceil((txMax - txMin + 1) / STEP);
+      const nSecY = Math.ceil((tyMax - tyMin + 1) / STEP);
+
+      // Bbox pequeno (cabe em 1 seção): fitBounds inicial já carregou tudo — sem varredura
+      if (nSecX <= 1 && nSecY <= 1) return;
+
+      console.log(
+        `[BDGD] Varrendo área: ${nSecX}×${nSecY} seções | ` +
+        `${txMax - txMin + 1}×${tyMax - tyMin + 1} tiles (zoom ${ZOOM}) | ` +
+        `~${nSecX * nSecY * 2}s estimados`
+      );
+
+      for (let ix = 0; ix < nSecX && !cancelado; ix++) {
+        for (let iy = 0; iy < nSecY && !cancelado; iy++) {
+          // Centro da seção em coordenadas de tile
+          const txCentro = txMin + ix * STEP + STEP / 2;
+          const tyCentro = tyMin + iy * STEP + STEP / 2;
+          map.jumpTo({ center: [txToLng(txCentro), tyToLat(tyCentro)], zoom: ZOOM });
+          await aguardarIdle(6000);
+        }
+      }
+    };
+
+    // Executa carregamento de tiles e captura de forma assíncrona
+    (async () => {
+      if (bboxParaCaptura) {
+        const { oeste, sul, leste, norte } = bboxParaCaptura;
+
+        // 1. Vai até a área — inicia carregamento dos tiles centrais e orienta o usuário
+        // minZoom 15: tiles de detalhe (postes, segmentos, trafos) só existem nesse zoom+
+        map.fitBounds([oeste, sul, leste, norte] as [number, number, number, number], {
+          padding: 60, maxZoom: 17, minZoom: 15,
+        });
+        await aguardarIdle(15000);
+        if (cancelado) return;
+
+        // 2. Varre seções adicionais para bboxes maiores que ~1 viewport
+        await varrerTilesBbox(bboxParaCaptura);
+        if (cancelado) return;
+      } else {
+        // Sem área definida: aguarda possível race condition de PMTiles antes da captura
+        const temFonteMT = !!map.getSource(BDGD_SRC.redeMT);
+        if (temFonteMT) {
+          await aguardarIdle(15000);
+          if (cancelado) return;
+        }
+      }
+
+      // 3. Captura — todos os tiles da área estão no cache
+      fazerCaptura();
+    })();
 
     return () => { cancelado = true; };
   }, [capturarContextoBdgdTrigger]);
