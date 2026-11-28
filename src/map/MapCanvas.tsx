@@ -1765,6 +1765,53 @@ export function MapCanvas(props: MapCanvasProps) {
     }
   }, [props.bdgdCorrecoesPostes]);
 
+  // Suprime postes/trafos da camada BDGD (PMTiles) dentro do bbox capturado.
+  // Dentro do projeto tudo é proposta — a camada snap já representa os elementos
+  // nas posições corretas (incluindo postes movidos). Exibir o tile original por
+  // baixo causaria "fantasmas" nas posições originais do BDGD.
+  const bboxNorte = props.areaBdgd?.bbox?.norte;
+  const bboxSul   = props.areaBdgd?.bbox?.sul;
+  const bboxLeste = props.areaBdgd?.bbox?.leste;
+  const bboxOeste = props.areaBdgd?.bbox?.oeste;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    const run = () => {
+      const aplicarFiltro = (layerId: string) => {
+        if (!map.getLayer(layerId)) return;
+        if (
+          bboxNorte !== undefined &&
+          bboxSul   !== undefined &&
+          bboxLeste !== undefined &&
+          bboxOeste !== undefined
+        ) {
+          // Esconde features que estejam DENTRO do bbox; os que estão fora continuam visíveis.
+          const poly: GeoJSON.Polygon = {
+            type: "Polygon",
+            coordinates: [[
+              [bboxOeste, bboxSul],
+              [bboxLeste, bboxSul],
+              [bboxLeste, bboxNorte],
+              [bboxOeste, bboxNorte],
+              [bboxOeste, bboxSul],
+            ]],
+          };
+          map.setFilter(layerId, ["!", ["within", poly]]);
+        } else {
+          // Sem bbox capturado → remove filtro e restaura exibição normal
+          map.setFilter(layerId, null);
+        }
+      };
+
+      aplicarFiltro(BDGD_LYR.postes);
+      aplicarFiltro(BDGD_LYR.transformadores);
+    };
+
+    // Aplica imediatamente se o mapa já carregou; caso contrário agenda para o load.
+    if (prontoRef.current) run(); else map.once("load", run);
+  }, [bboxNorte, bboxSul, bboxLeste, bboxOeste]);
+
   return <div ref={containerRef} className="map-canvas" />;
 }
 
