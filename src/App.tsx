@@ -152,7 +152,7 @@ export function App() {
   const [bdgdErro, setBdgdErro] = useState<string | null>(null);
   // KML de rede própria
   const [kmlRedeGeojson, setKmlRedeGeojson] = useState<GeoJSON.FeatureCollection | null>(null);
-  const [kmlRedeNome, setKmlRedeNome] = useState<string | undefined>(undefined);
+  const [_kmlRedeNome, setKmlRedeNome] = useState<string | undefined>(undefined);
   const [kmlRedeVisivel, setKmlRedeVisivel] = useState(true);
   // Seleção de área para captura BDGD da prancha
   const [modoSelecaoPrancha, setModoSelecaoPrancha] = useState(false);
@@ -378,12 +378,6 @@ export function App() {
     } catch (err) {
       alert(`Erro ao abrir ${file.name}: ${err instanceof Error ? err.message : String(err)}`);
     }
-  }, []);
-
-  const onLimparKmlRede = useCallback(() => {
-    setKmlRedeGeojson(null);
-    setKmlRedeNome(undefined);
-    setKmlRedeVisivel(true);
   }, []);
 
   const onBdgdCarregado = useCallback((resultado: BdgdCarregamentoResultado) => {
@@ -2084,11 +2078,6 @@ export function App() {
             onCarregar={onCarregarBdgd}
             onChangeFonte={setBdgdFonteId}
             onFechar={() => setMostrarCamadas(false)}
-            kmlRedeNome={kmlRedeNome}
-            kmlRedeVisivel={kmlRedeVisivel}
-            onAbrirKmlRede={onAbrirKmlRede}
-            onToggleKmlRede={() => setKmlRedeVisivel((v) => !v)}
-            onLimparKmlRede={onLimparKmlRede}
           />
         )}
 
