@@ -486,6 +486,10 @@ export function App() {
     // Fecha painéis de projeto para não sobrepor
     setSelecionadoId(null);
     setSelecionadoTrechoId(null);
+    // Cancela fluxo BDGD caso ambos os handlers disparassem no mesmo clique
+    setBdgdSelecionado(null);
+    setBdgdDeltaPendente(null);
+    setModoBdgdCorrigir(false);
   }, []);
 
   const onSelecionarTrafoExistente = useCallback((idx: number, _wgs84: LatLng) => {
@@ -493,6 +497,10 @@ export function App() {
     setModoMoverExistente(false);
     setSelecionadoId(null);
     setSelecionadoTrechoId(null);
+    // Cancela fluxo BDGD caso ambos os handlers disparassem no mesmo clique
+    setBdgdSelecionado(null);
+    setBdgdDeltaPendente(null);
+    setModoBdgdCorrigir(false);
   }, []);
 
   /** Move o elemento selecionado (poste ou trafo) para a posição clicada no mapa. */

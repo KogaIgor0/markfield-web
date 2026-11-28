@@ -577,6 +577,9 @@ export function MapCanvas(props: MapCanvasProps) {
     map.on("click", BDGD_LYR.postes, (e) => {
       if (propsRef.current.modoSelecaoPrancha || propsRef.current.modoDesenharAreaBdgd || propsRef.current.modoInserirExistente) return;
       if (propsRef.current.modoBdgdCorrigir) return; // em modo correção não re-seleciona
+      // Se há um poste capturado (snap) aqui, o snap handler tem prioridade — ignora o tile BDGD.
+      if (map.getLayer("mkf-snap-postes") &&
+          map.queryRenderedFeatures(e.point, { layers: ["mkf-snap-postes"] }).length > 0) return;
       const f = e.features?.[0];
       if (!f || f.geometry.type !== "Point") return;
       const [lng, lat] = f.geometry.coordinates as [number, number];
@@ -588,6 +591,9 @@ export function MapCanvas(props: MapCanvasProps) {
     map.on("click", BDGD_LYR.transformadores, (e) => {
       if (propsRef.current.modoSelecaoPrancha || propsRef.current.modoDesenharAreaBdgd || propsRef.current.modoInserirExistente) return;
       if (propsRef.current.modoBdgdCorrigir) return;
+      // Se há um trafo capturado (snap) aqui, o snap handler tem prioridade — ignora o tile BDGD.
+      if (map.getLayer("mkf-snap-trafos") &&
+          map.queryRenderedFeatures(e.point, { layers: ["mkf-snap-trafos"] }).length > 0) return;
       const f = e.features?.[0];
       if (!f || f.geometry.type !== "Point") return;
       const [lng, lat] = f.geometry.coordinates as [number, number];
