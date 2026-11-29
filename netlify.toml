@@ -1,4 +1,6 @@
 [build]
-  # Nao executar build - servir o dist/ ja commitado (site de marketing)
-  command = ""
+  # Nao executar build do React - servir o dist/ ja commitado (site de marketing)
+  # Usar "echo skip" em vez de "" para garantir que o build command nao seja
+  # sobrescrito pelo default do Node.js detectado pelo Netlify
+  command = "echo 'Skip: servindo site de marketing pre-compilado'"
   publish = "dist"
