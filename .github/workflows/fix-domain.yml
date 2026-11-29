@@ -10,46 +10,39 @@ jobs:
       CF_TOKEN: ${{ secrets.CF_API_TOKEN }}
       CF_ACCOUNT: ${{ secrets.CF_ACCOUNT_ID }}
     steps:
-      - name: Diagnostico e correcao
+      - name: Corrigir DNS record de markfield.com.br
         run: |
-          mkdir -p /tmp/diag
+          echo "=== Obtendo Zone ID ==="
+          ZONE_ID=$(curl -s "https://api.cloudflare.com/client/v4/zones?name=markfield.com.br" \
+            -H "Authorization: Bearer $CF_TOKEN" | \
+            python3 -c "import sys,json; z=json.load(sys.stdin).get('result',[]); print(z[0]['id'] if z else '')")
+          echo "Zone ID: $ZONE_ID"
 
-          echo "=== Pages Projects ===" > /tmp/diag/output.txt
-          PAGES=$(curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/pages/projects" -H "Authorization: Bearer $CF_TOKEN")
-          echo "$PAGES" | python3 -c "import sys,json; d=json.load(sys.stdin); [print(f'PROJ={r.get(\"name\")} DOMAINS={r.get(\"domains\")} SUBDOMAIN={r.get(\"subdomain\")}') for r in d.get('result',[])]" >> /tmp/diag/output.txt 2>&1
+          echo ""
+          echo "=== DNS records atuais para markfield.com.br ==="
+          DNS_RESP=$(curl -s "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/dns_records?name=markfield.com.br" \
+            -H "Authorization: Bearer $CF_TOKEN")
+          echo "DNS Response: $DNS_RESP"
 
-          echo "" >> /tmp/diag/output.txt
-          echo "=== Workers Domains ===" >> /tmp/diag/output.txt
-          curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/domains" -H "Authorization: Bearer $CF_TOKEN" | python3 -c "import sys,json; d=json.load(sys.stdin); [print(f'  {r.get(\"hostname\")} -> {r.get(\"service\")}') for r in d.get('result',[])]" >> /tmp/diag/output.txt 2>&1
-
-          echo "" >> /tmp/diag/output.txt
-          echo "=== DNS Records ===" >> /tmp/diag/output.txt
-          ZONE_ID=$(curl -s "https://api.cloudflare.com/client/v4/zones?name=markfield.com.br" -H "Authorization: Bearer $CF_TOKEN" | python3 -c "import sys,json; z=json.load(sys.stdin).get('result',[]); print(z[0]['id'] if z else '')" 2>/dev/null || echo "")
-          echo "Zone: $ZONE_ID" >> /tmp/diag/output.txt
-          if [ -n "$ZONE_ID" ]; then
-            curl -s "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/dns_records?name=markfield.com.br" -H "Authorization: Bearer $CF_TOKEN" | python3 -c "import sys,json; d=json.load(sys.stdin); [print(f'  DNS {r.get(\"type\")} -> {r.get(\"content\")} proxied={r.get(\"proxied\")}') for r in d.get('result',[])]" >> /tmp/diag/output.txt 2>&1
-          fi
-
-          echo "" >> /tmp/diag/output.txt
-          echo "=== Remocao em todos os Pages projects ===" >> /tmp/diag/output.txt
-          NAMES=$(echo "$PAGES" | python3 -c "import sys,json; d=json.load(sys.stdin); [print(r.get('name','')) for r in d.get('result',[])]")
-          for PROJECT in $NAMES; do
-            RESULT=$(curl -s -X DELETE "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/pages/projects/$PROJECT/domains/markfield.com.br" -H "Authorization: Bearer $CF_TOKEN")
-            echo "DELETE $PROJECT: $(echo $RESULT | head -c 200)" >> /tmp/diag/output.txt
+          echo ""
+          echo "=== Deletando records existentes para markfield.com.br ==="
+          RECORD_IDS=$(echo "$DNS_RESP" | python3 -c "import sys,json; d=json.load(sys.stdin); [print(r.get('id','')) for r in d.get('result',[])]")
+          for ID in $RECORD_IDS; do
+            echo "Deletando record ID: $ID"
+            curl -s -X DELETE "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/dns_records/$ID" \
+              -H "Authorization: Bearer $CF_TOKEN" | python3 -c "import sys,json; d=json.load(sys.stdin); print('Deleted:', d.get('success'), 'errors:', d.get('errors'))"
           done
 
-          echo "" >> /tmp/diag/output.txt
-          echo "=== Pages domains list por projeto ===" >> /tmp/diag/output.txt
-          for PROJECT in $NAMES; do
-            echo "Domains of $PROJECT:" >> /tmp/diag/output.txt
-            curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/pages/projects/$PROJECT/domains" -H "Authorization: Bearer $CF_TOKEN" | python3 -c "import sys,json; d=json.load(sys.stdin); [print(f'  {r}') for r in d.get('result',[])]" >> /tmp/diag/output.txt 2>&1
-          done
+          echo ""
+          echo "=== Criando CNAME markfield.com.br -> markfield-site.markfield-app.workers.dev ==="
+          curl -s -X POST "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/dns_records" \
+            -H "Authorization: Bearer $CF_TOKEN" \
+            -H "Content-Type: application/json" \
+            -d "{\"type\":\"CNAME\",\"name\":\"markfield.com.br\",\"content\":\"markfield-site.markfield-app.workers.dev\",\"proxied\":true,\"ttl\":1}" | \
+            python3 -c "import sys,json; d=json.load(sys.stdin); print('Created:', d.get('success')); [print('Error:', e) for e in d.get('errors',[])]"
 
-          cat /tmp/diag/output.txt
-
-      - name: Upload diagnostico
-        uses: actions/upload-artifact@v4
-        with:
-          name: cf-diagnostic
-          path: /tmp/diag/output.txt
-          retention-days: 1
+          echo ""
+          echo "=== DNS records apos correcao ==="
+          sleep 3
+          curl -s "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/dns_records?name=markfield.com.br" \
+            -H "Authorization: Bearer $CF_TOKEN" | python3 -c "import sys,json; d=json.load(sys.stdin); [print(f'  {r.get(\"type\")} {r.get(\"name\")} -> {r.get(\"content\")} proxied={r.get(\"proxied\")}') for r in d.get('result',[])]"
