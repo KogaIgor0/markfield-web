@@ -1,0 +1,79 @@
+name: Fix Domain - Restaurar site de marketing
+
+on:
+  workflow_dispatch:
+
+jobs:
+  fix-domain:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout markfield-web
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Encontrar e remover markfield.com.br do Pages do web app
+        run: |
+          echo "=== Listando projetos Cloudflare Pages ==="
+          PROJECTS=$(curl -s -X GET \
+            "https://api.cloudflare.com/client/v4/accounts/${{ secrets.CF_ACCOUNT_ID }}/pages/projects" \
+            -H "Authorization: Bearer ${{ secrets.CF_API_TOKEN }}")
+
+          echo "$PROJECTS" | python3 -c "
+          import sys, json
+          d = json.load(sys.stdin)
+          for p in d.get('result', []):
+              print('Projeto:', p.get('name'))
+          "
+
+          # Para cada projeto, verificar e remover o domínio
+          for PROJECT in $(echo "$PROJECTS" | python3 -c "import sys,json; [print(p['name']) for p in json.load(sys.stdin).get('result',[])]"); do
+            echo "--- Verificando: $PROJECT ---"
+            DOMS=$(curl -s "https://api.cloudflare.com/client/v4/accounts/${{ secrets.CF_ACCOUNT_ID }}/pages/projects/$PROJECT/domains" \
+              -H "Authorization: Bearer ${{ secrets.CF_API_TOKEN }}")
+            echo "$DOMS" | python3 -c "import sys,json; [print('  Dom:', r.get('name','?') if isinstance(r,dict) else r) for r in json.load(sys.stdin).get('result',[])]"
+
+            HAS=$(echo "$DOMS" | python3 -c "
+          import sys,json
+          r=json.load(sys.stdin).get('result',[])
+          names=[x.get('name','') if isinstance(x,dict) else str(x) for x in r]
+          print('yes' if 'markfield.com.br' in names else 'no')
+            ")
+
+            if [ "$HAS" = "yes" ]; then
+              echo ">>> Removendo markfield.com.br de $PROJECT"
+              curl -s -X DELETE \
+                "https://api.cloudflare.com/client/v4/accounts/${{ secrets.CF_ACCOUNT_ID }}/pages/projects/$PROJECT/domains/markfield.com.br" \
+                -H "Authorization: Bearer ${{ secrets.CF_API_TOKEN }}"
+              echo "Removido!"
+            fi
+          done
+
+      - name: Clonar markfield-site
+        run: |
+          git clone https://github.com/KogaIgor0/markfield-site.git /tmp/markfield-site
+          ls /tmp/markfield-site
+
+      - name: Deploy markfield-site via Wrangler Pages
+        run: |
+          echo "=== Fazendo deploy do site de marketing ==="
+          npx wrangler@3 pages deploy /tmp/markfield-site \
+            --project-name=markfield-site \
+            --branch=main \
+            --commit-message="Restaurar site de marketing em markfield.com.br"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+
+      - name: Adicionar markfield.com.br ao projeto markfield-site
+        run: |
+          echo "=== Adicionando domínio ==="
+          RESULT=$(curl -s -X POST \
+            "https://api.cloudflare.com/client/v4/accounts/${{ secrets.CF_ACCOUNT_ID }}/pages/projects/markfield-site/domains" \
+            -H "Authorization: Bearer ${{ secrets.CF_API_TOKEN }}" \
+            -H "Content-Type: application/json" \
+            -d '{"name":"markfield.com.br"}')
+          echo "$RESULT" | python3 -c "import sys,json; d=json.load(sys.stdin); print('OK:', d.get('success')); [print('Erro:', e) for e in d.get('errors',[])]"
