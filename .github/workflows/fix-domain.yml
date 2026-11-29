@@ -11,43 +11,35 @@ jobs:
       CF_ACCOUNT: ${{ secrets.CF_ACCOUNT_ID }}
     steps:
       - name: Verificar conteudo atual do markfield-site Worker
+        continue-on-error: true
         run: |
-          echo "=== Testando markfield-site.markfield-app.workers.dev ==="
-          curl -s --max-time 10 "https://markfield-site.markfield-app.workers.dev/" | python3 -c "import sys,re; c=sys.stdin.read(); t=re.search(r'<title>(.*?)</title>',c,re.I); print('TITLE:', t.group(1) if t else 'NOT FOUND'); print('Marketing?' , 'SIM' if 'Google Play' in c or 'Georreferenciamento' in c else 'NAO'); print('React?' , 'SIM' if 'index-' in c and '.js' in c else 'NAO'); print('PREVIEW:', c[:200])" || echo "Falhou ao acessar"
+          curl -s --max-time 10 "https://markfield-site.markfield-app.workers.dev/" | python3 -c "import sys,re; c=sys.stdin.read(); t=re.search(r'<title>(.*?)</title>',c,re.I); print('WORKER TITLE:', t.group(1) if t else 'NOT FOUND'); print('Marketing:', 'SIM' if 'Google Play' in c or 'Georreferenciamento' in c else 'NAO'); print('React:', 'SIM' if 'index-' in c and '.js' in c else 'NAO')" || echo "Nao conseguiu acessar Worker"
 
-      - name: Listar Pages projects e custom domains
+      - name: Listar Pages projects
+        continue-on-error: true
         run: |
-          echo "=== Cloudflare Pages Projects ==="
-          curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/pages/projects" \
-            -H "Authorization: Bearer $CF_TOKEN" | python3 -c "import sys,json; d=json.load(sys.stdin); [print(f'Project={r.get(\"name\")} domains={r.get(\"domains\")} source={r.get(\"source\",{}).get(\"config\",{}).get(\"repo_name\")}') for r in d.get('result',[])]"
+          curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/pages/projects" -H "Authorization: Bearer $CF_TOKEN" | python3 -c "import sys,json; d=json.load(sys.stdin); [print(f'Project={r.get(\"name\")} domains={r.get(\"domains\")} repo={r.get(\"source\",{}).get(\"config\",{}).get(\"repo_name\")}') for r in d.get('result',[])]" || echo "Falhou"
 
       - name: Verificar DNS records
+        continue-on-error: true
         run: |
-          echo "=== DNS records ==="
-          ZONE_ID=$(curl -s "https://api.cloudflare.com/client/v4/zones?name=markfield.com.br" -H "Authorization: Bearer $CF_TOKEN" | python3 -c "import sys,json; z=json.load(sys.stdin).get('result',[]); print(z[0]['id'] if z else '')" 2>/dev/null)
+          ZONE_ID=$(curl -s "https://api.cloudflare.com/client/v4/zones?name=markfield.com.br" -H "Authorization: Bearer $CF_TOKEN" | python3 -c "import sys,json; z=json.load(sys.stdin).get('result',[]); print(z[0]['id'] if z else '')" 2>/dev/null || echo "")
           echo "Zone ID: $ZONE_ID"
-          curl -s "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/dns_records?name=markfield.com.br" -H "Authorization: Bearer $CF_TOKEN" | python3 -c "import sys,json; d=json.load(sys.stdin); [print(f'  type={r.get(\"type\")} content={r.get(\"content\")} proxied={r.get(\"proxied\")} id={r.get(\"id\")}') for r in d.get('result',[])]"
+          if [ -n "$ZONE_ID" ]; then
+            curl -s "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/dns_records?name=markfield.com.br" -H "Authorization: Bearer $CF_TOKEN" | python3 -c "import sys,json; d=json.load(sys.stdin); [print(f'  {r.get(\"type\")} -> {r.get(\"content\")} proxied={r.get(\"proxied\")}') for r in d.get('result',[])]" || echo "Sem records"
+          fi
 
-      - name: Deploy do markfield-site Worker com conteudo correto do repo
+      - name: Deploy markfield-site Worker com conteudo do repo
         run: |
-          echo "=== Clonando repo markfield-site ==="
           git clone "https://github.com/KogaIgor0/markfield-site.git" /tmp/site 2>&1
-          ls -la /tmp/site/
-          python3 -c "import re; c=open('/tmp/site/index.html','r',errors='ignore').read(); t=re.search(r'<title>(.*?)</title>',c,re.I); print('Titulo:', t.group(1) if t else 'NAO ENCONTRADO'); print('Tamanho:', len(c))"
-
-          echo "=== Criando wrangler.toml ==="
+          ls /tmp/site/
+          python3 -c "import re; c=open('/tmp/site/index.html','r',errors='ignore').read(); t=re.search(r'<title>(.*?)</title>',c,re.I); print('Titulo no repo:', t.group(1) if t else 'NAO ENCONTRADO')"
           printf 'name = "markfield-site"\ncompatibility_date = "2024-01-01"\n[assets]\ndirectory = "."\n' > /tmp/site/wrangler.toml
-          cat /tmp/site/wrangler.toml
-
-          echo "=== Instalando wrangler ==="
-          npm install -g wrangler 2>&1 | tail -5
-
-          echo "=== Deploy ==="
-          cd /tmp/site
-          npx wrangler deploy 2>&1 | tail -30
+          npm install -g wrangler 2>&1 | tail -3
+          cd /tmp/site && npx wrangler deploy 2>&1 | tail -30
 
       - name: Teste final
+        continue-on-error: true
         run: |
           sleep 8
-          echo "=== markfield-site apos deploy ==="
-          curl -s --max-time 15 "https://markfield-site.markfield-app.workers.dev/" | python3 -c "import sys,re; c=sys.stdin.read(); t=re.search(r'<title>(.*?)</title>',c,re.I); print('TITLE:', t.group(1) if t else 'NOT FOUND'); print('Correto:', 'SIM' if 'Google Play' in c or 'Georreferenciamento' in c else 'NAO')" || echo "Falhou"
+          curl -s --max-time 15 "https://markfield-site.markfield-app.workers.dev/" | python3 -c "import sys,re; c=sys.stdin.read(); t=re.search(r'<title>(.*?)</title>',c,re.I); print('RESULTADO FINAL TITLE:', t.group(1) if t else 'NOT FOUND')" || echo "Falhou"
