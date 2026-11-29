@@ -10,71 +10,91 @@ jobs:
       CF_TOKEN: ${{ secrets.CF_API_TOKEN }}
       CF_ACCOUNT: ${{ secrets.CF_ACCOUNT_ID }}
     steps:
-      - name: Listar TODOS os custom domains de Workers na conta
+      - name: Listar todos Pages projects e seus custom domains
         run: |
-          echo "=== Custom domains de Workers (account level) ==="
+          echo "=== Cloudflare Pages Projects ==="
+          PROJECTS=$(curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/pages/projects" \
+            -H "Authorization: Bearer $CF_TOKEN")
+          echo "$PROJECTS" | python3 -c "
+          import sys,json
+          d=json.load(sys.stdin)
+          print('Success:', d.get('success'))
+          result=d.get('result',[])
+          print(f'Total projects: {len(result) if isinstance(result,list) else result}')
+          if isinstance(result,list):
+              for r in result:
+                  print(f'  name={r.get(\"name\")} subdomain={r.get(\"subdomain\")} domains={r.get(\"domains\",[]) or []}')
+          "
+
+      - name: Remover markfield.com.br de qualquer Pages project
+        run: |
+          PROJECTS=$(curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/pages/projects" \
+            -H "Authorization: Bearer $CF_TOKEN")
+
+          PROJECT_NAME=$(echo "$PROJECTS" | python3 -c "
+          import sys,json
+          d=json.load(sys.stdin)
+          for r in d.get('result',[]):
+              domains = r.get('domains',[]) or []
+              if 'markfield.com.br' in domains:
+                  print(r.get('name',''))
+                  import sys; sys.exit(0)
+          print('')
+          ")
+
+          echo "Pages project com markfield.com.br: '$PROJECT_NAME'"
+
+          if [ -n "$PROJECT_NAME" ]; then
+            echo "Removendo markfield.com.br do Pages project $PROJECT_NAME..."
+            curl -s -X DELETE \
+              "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/pages/projects/$PROJECT_NAME/domains/markfield.com.br" \
+              -H "Authorization: Bearer $CF_TOKEN" | python3 -c "import sys,json; d=json.load(sys.stdin); print('Delete OK:', d.get('success'), 'errors:', d.get('errors'))"
+          else
+            echo "Nenhum Pages project tem markfield.com.br como custom domain"
+          fi
+
+      - name: Verificar estado atual dos Workers custom domains
+        run: |
+          echo "=== Workers custom domains atuais ==="
           curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/domains" \
             -H "Authorization: Bearer $CF_TOKEN" | python3 -c "
           import sys,json
           d=json.load(sys.stdin)
-          print('Success:', d.get('success'))
-          print('Errors:', d.get('errors'))
           result=d.get('result',[])
-          print(f'Total domains: {len(result) if isinstance(result,list) else result}')
           if isinstance(result,list):
               for r in result:
                   print(f'  hostname={r.get(\"hostname\")} service={r.get(\"service\")} id={r.get(\"id\")}')
           "
 
-      - name: Remover markfield.com.br de qualquer Worker e recolocar no markfield-site
+      - name: Garantir que markfield.com.br aponta para markfield-site Worker
         run: |
-          echo "=== Buscando domain ID de markfield.com.br ==="
-          DOMAINS=$(curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/domains" \
-            -H "Authorization: Bearer $CF_TOKEN")
-
-          DOMAIN_ID=$(echo "$DOMAINS" | python3 -c "
-          import sys,json
-          d=json.load(sys.stdin)
-          for r in d.get('result',[]):
-              if r.get('hostname') == 'markfield.com.br':
-                  print(r.get('id',''))
-                  import sys; sys.exit(0)
-          print('')
-          ")
-          CURRENT_SERVICE=$(echo "$DOMAINS" | python3 -c "
-          import sys,json
-          d=json.load(sys.stdin)
-          for r in d.get('result',[]):
-              if r.get('hostname') == 'markfield.com.br':
-                  print(r.get('service','?'))
-                  import sys; sys.exit(0)
-          print('nenhum')
-          ")
-          echo "Domain ID: $DOMAIN_ID"
-          echo "Serviço atual: $CURRENT_SERVICE"
-
-          if [ -n "$DOMAIN_ID" ] && [ "$CURRENT_SERVICE" != "markfield-site" ]; then
-            echo "Removendo de $CURRENT_SERVICE..."
-            curl -s -X DELETE \
-              "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/domains/$DOMAIN_ID" \
-              -H "Authorization: Bearer $CF_TOKEN" | python3 -c "import sys,json; d=json.load(sys.stdin); print('Delete OK:', d.get('success'))"
-          fi
-
-          echo ""
           echo "=== Obtendo zone ID ==="
           ZONE_ID=$(curl -s "https://api.cloudflare.com/client/v4/zones?name=markfield.com.br" \
             -H "Authorization: Bearer $CF_TOKEN" | \
             python3 -c "import sys,json; z=json.load(sys.stdin).get('result',[]); print(z[0]['id'] if z else '')")
           echo "Zone ID: $ZONE_ID"
 
-          echo ""
-          echo "=== Adicionando markfield.com.br ao markfield-site Worker ==="
-          curl -s -X PUT \
-            "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/domains" \
-            -H "Authorization: Bearer $CF_TOKEN" \
-            -H "Content-Type: application/json" \
-            -d "{\"hostname\":\"markfield.com.br\",\"zone_id\":\"$ZONE_ID\",\"service\":\"markfield-site\",\"environment\":\"production\"}" | \
-            python3 -c "
+          echo "=== Verificando se markfield-site ja tem o domain ==="
+          CURRENT=$(curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/domains" \
+            -H "Authorization: Bearer $CF_TOKEN" | python3 -c "
+          import sys,json
+          d=json.load(sys.stdin)
+          for r in d.get('result',[]):
+              if r.get('hostname') == 'markfield.com.br':
+                  print(r.get('service',''))
+                  import sys; sys.exit(0)
+          print('')
+          ")
+          echo "Servico atual para markfield.com.br: '$CURRENT'"
+
+          if [ "$CURRENT" != "markfield-site" ]; then
+            echo "Adicionando/atualizando markfield.com.br -> markfield-site..."
+            curl -s -X PUT \
+              "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/domains" \
+              -H "Authorization: Bearer $CF_TOKEN" \
+              -H "Content-Type: application/json" \
+              -d "{\"hostname\":\"markfield.com.br\",\"zone_id\":\"$ZONE_ID\",\"service\":\"markfield-site\",\"environment\":\"production\"}" | \
+              python3 -c "
           import sys,json
           d=json.load(sys.stdin)
           print('OK:', d.get('success'))
@@ -84,4 +104,22 @@ jobs:
               print('service:', r.get('service'))
           for e in d.get('errors',[]):
               print('Erro:', e)
+          "
+          else
+            echo "Ja esta correto: markfield.com.br -> markfield-site"
+          fi
+
+      - name: Verificar DNS record para markfield.com.br
+        run: |
+          echo "=== DNS records para markfield.com.br ==="
+          ZONE_ID=$(curl -s "https://api.cloudflare.com/client/v4/zones?name=markfield.com.br" \
+            -H "Authorization: Bearer $CF_TOKEN" | \
+            python3 -c "import sys,json; z=json.load(sys.stdin).get('result',[]); print(z[0]['id'] if z else '')")
+
+          curl -s "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/dns_records?name=markfield.com.br" \
+            -H "Authorization: Bearer $CF_TOKEN" | python3 -c "
+          import sys,json
+          d=json.load(sys.stdin)
+          for r in d.get('result',[]):
+              print(f'  type={r.get(\"type\")} name={r.get(\"name\")} content={r.get(\"content\")} proxied={r.get(\"proxied\")}')
           "
