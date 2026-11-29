@@ -1597,20 +1597,9 @@ export function MapCanvas(props: MapCanvasProps) {
         map.once("idle", () => { clearTimeout(timer); resolve(); });
       });
 
-    // Conversores de coordenada geográfica ↔ índice de tile Web Mercator (zoom 15)
+    // Zoom desejado para captura — será limitado ao maxZoom real do arquivo PMTiles
+    // (cada função lê o header e usa Math.min(ZOOM_CAPTURA, header.maxZoom))
     const ZOOM_CAPTURA = 15;
-    const NTILES = 1 << ZOOM_CAPTURA; // 32768
-    const lngToTx = (lng: number) => Math.floor((lng + 180) / 360 * NTILES);
-    const latToTy = (lat: number) => {
-      const r = lat * Math.PI / 180;
-      return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * NTILES);
-    };
-    // Coordenada local do tile (0–4096) → grau geográfico
-    const tileXToLng = (tx: number, frac: number) => (tx + frac / 4096) / NTILES * 360 - 180;
-    const tileYToLat = (ty: number, frac: number) => {
-      const n = Math.PI - 2 * Math.PI * (ty + frac / 4096) / NTILES;
-      return 180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
-    };
 
     /**
      * Lê postes diretamente do PMTiles via HTTP range-requests.
@@ -1621,18 +1610,34 @@ export function MapCanvas(props: MapCanvasProps) {
       bbox: [number, number, number, number],
     ): Promise<PosteBdgd[]> => {
       const pt = new PMTiles(pmtilesUrl);
-      const txMin = lngToTx(bbox[0]); // oeste
-      const txMax = lngToTx(bbox[2]); // leste
-      const tyMin = latToTy(bbox[3]); // norte → y menor
-      const tyMax = latToTy(bbox[1]); // sul   → y maior
+      // Lê o header para descobrir o zoom real do arquivo.
+      // getZxy retorna undefined se o zoom pedido estiver fora do range minZoom..maxZoom —
+      // isso causava captura vazia quando ZOOM_CAPTURA=15 e o arquivo tem maxZoom=14.
+      const header = await pt.getHeader();
+      const fetchZoom = Math.min(ZOOM_CAPTURA, header.maxZoom);
+      const N = 1 << fetchZoom;
+      const toTx = (lng: number) => Math.floor((lng + 180) / 360 * N);
+      const toTy = (lat: number) => {
+        const r = lat * Math.PI / 180;
+        return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * N);
+      };
+      const txToLng = (tx: number, frac: number) => (tx + frac / 4096) / N * 360 - 180;
+      const tyToLat = (ty: number, frac: number) => {
+        const n = Math.PI - 2 * Math.PI * (ty + frac / 4096) / N;
+        return 180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+      };
+      const txMin = toTx(bbox[0]); // oeste
+      const txMax = toTx(bbox[2]); // leste
+      const tyMin = toTy(bbox[3]); // norte → y menor
+      const tyMax = toTy(bbox[1]); // sul   → y maior
 
       const tiles: Array<[number, number]> = [];
       for (let tx = txMin; tx <= txMax; tx++) {
         for (let ty = tyMin; ty <= tyMax; ty++) tiles.push([tx, ty]);
       }
       console.log(
-        `[BDGD] Postes PMTiles direto: ${tiles.length} tiles ` +
-        `(${txMax - txMin + 1}×${tyMax - tyMin + 1} zoom ${ZOOM_CAPTURA})`
+        `[BDGD] Postes PMTiles: maxZoom=${header.maxZoom} fetchZoom=${fetchZoom}, ` +
+        `${tiles.length} tiles (${txMax - txMin + 1}×${tyMax - tyMin + 1})`
       );
 
       const postes: PosteBdgd[] = [];
@@ -1644,7 +1649,7 @@ export function MapCanvas(props: MapCanvasProps) {
         await Promise.all(batch.map(async ([tx, ty]) => {
           if (cancelado) return;
           try {
-            const result = await pt.getZxy(ZOOM_CAPTURA, tx, ty);
+            const result = await pt.getZxy(fetchZoom, tx, ty);
             if (!result?.data || cancelado) return;
             const tile = new VectorTile(new Pbf(result.data));
             const layer = tile.layers["postes"];
@@ -1654,8 +1659,8 @@ export function MapCanvas(props: MapCanvasProps) {
               const geom = feat.loadGeometry();
               if (!geom?.[0]?.[0]) continue;
               const { x, y } = geom[0][0];
-              const lng = tileXToLng(tx, x);
-              const lat = tileYToLat(ty, y);
+              const lng = txToLng(tx, x);
+              const lat = tyToLat(ty, y);
               if (lng < bbox[0] || lng > bbox[2] || lat < bbox[1] || lat > bbox[3]) continue;
               const p = feat.properties;
               const toStr = (v: unknown) =>
@@ -1691,16 +1696,30 @@ export function MapCanvas(props: MapCanvasProps) {
       bbox: [number, number, number, number],
     ): Promise<SegmentoMT[]> => {
       const pt = new PMTiles(pmtilesUrl);
-      const txMin = lngToTx(bbox[0]);
-      const txMax = lngToTx(bbox[2]);
-      const tyMin = latToTy(bbox[3]);
-      const tyMax = latToTy(bbox[1]);
+      // Mesma correção: respeita o zoom real do arquivo PMTiles
+      const header = await pt.getHeader();
+      const fetchZoom = Math.min(ZOOM_CAPTURA, header.maxZoom);
+      const N = 1 << fetchZoom;
+      const toTx = (lng: number) => Math.floor((lng + 180) / 360 * N);
+      const toTy = (lat: number) => {
+        const r = lat * Math.PI / 180;
+        return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * N);
+      };
+      const txToLng = (tx: number, frac: number) => (tx + frac / 4096) / N * 360 - 180;
+      const tyToLat = (ty: number, frac: number) => {
+        const n = Math.PI - 2 * Math.PI * (ty + frac / 4096) / N;
+        return 180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+      };
+      const txMin = toTx(bbox[0]);
+      const txMax = toTx(bbox[2]);
+      const tyMin = toTy(bbox[3]);
+      const tyMax = toTy(bbox[1]);
 
       const tiles: Array<[number, number]> = [];
       for (let tx = txMin; tx <= txMax; tx++) {
         for (let ty = tyMin; ty <= tyMax; ty++) tiles.push([tx, ty]);
       }
-      console.log(`[BDGD] Rede MT PMTiles direto: ${tiles.length} tiles (zoom ${ZOOM_CAPTURA})`);
+      console.log(`[BDGD] Rede MT PMTiles: maxZoom=${header.maxZoom} fetchZoom=${fetchZoom}, ${tiles.length} tiles`);
 
       const derivacao = propsRef.current.wgs84Derivacao;
       type MTCandidato = { de: LatLng; ate: LatLng; distSq: number; props: Record<string, unknown> };
@@ -1713,7 +1732,7 @@ export function MapCanvas(props: MapCanvasProps) {
         await Promise.all(batch.map(async ([tx, ty]) => {
           if (cancelado) return;
           try {
-            const result = await pt.getZxy(ZOOM_CAPTURA, tx, ty);
+            const result = await pt.getZxy(fetchZoom, tx, ty);
             if (!result?.data || cancelado) return;
             const tile = new VectorTile(new Pbf(result.data));
             const layer = tile.layers["rede_mt"];
@@ -1726,12 +1745,12 @@ export function MapCanvas(props: MapCanvasProps) {
               for (const ring of geom) {
                 for (let k = 0; k < ring.length - 1; k++) {
                   const de: LatLng = {
-                    lng: tileXToLng(tx, ring[k].x),
-                    lat: tileYToLat(ty, ring[k].y),
+                    lng: txToLng(tx, ring[k].x),
+                    lat: tyToLat(ty, ring[k].y),
                   };
                   const ate: LatLng = {
-                    lng: tileXToLng(tx, ring[k + 1].x),
-                    lat: tileYToLat(ty, ring[k + 1].y),
+                    lng: txToLng(tx, ring[k + 1].x),
+                    lat: tyToLat(ty, ring[k + 1].y),
                   };
                   const midLng = (de.lng + ate.lng) / 2;
                   const midLat = (de.lat + ate.lat) / 2;
