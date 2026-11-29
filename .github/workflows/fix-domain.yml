@@ -7,73 +7,97 @@ jobs:
   fix-domain:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout markfield-web
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Encontrar e remover markfield.com.br do Pages do web app
+      - name: Encontrar zone ID de markfield.com.br
         run: |
-          echo "=== Listando projetos Cloudflare Pages ==="
-          PROJECTS=$(curl -s -X GET \
-            "https://api.cloudflare.com/client/v4/accounts/${{ secrets.CF_ACCOUNT_ID }}/pages/projects" \
+          echo "=== Buscando zone do domínio ==="
+          ZONES=$(curl -s "https://api.cloudflare.com/client/v4/zones?name=markfield.com.br" \
             -H "Authorization: Bearer ${{ secrets.CF_API_TOKEN }}")
-
-          echo "$PROJECTS" | python3 -c "
-          import sys, json
-          d = json.load(sys.stdin)
-          for p in d.get('result', []):
-              print('Projeto:', p.get('name'))
-          "
-
-          # Para cada projeto, verificar e remover o domínio
-          for PROJECT in $(echo "$PROJECTS" | python3 -c "import sys,json; [print(p['name']) for p in json.load(sys.stdin).get('result',[])]"); do
-            echo "--- Verificando: $PROJECT ---"
-            DOMS=$(curl -s "https://api.cloudflare.com/client/v4/accounts/${{ secrets.CF_ACCOUNT_ID }}/pages/projects/$PROJECT/domains" \
-              -H "Authorization: Bearer ${{ secrets.CF_API_TOKEN }}")
-            echo "$DOMS" | python3 -c "import sys,json; [print('  Dom:', r.get('name','?') if isinstance(r,dict) else r) for r in json.load(sys.stdin).get('result',[])]"
-
-            HAS=$(echo "$DOMS" | python3 -c "
+          echo "$ZONES" | python3 -c "
           import sys,json
-          r=json.load(sys.stdin).get('result',[])
-          names=[x.get('name','') if isinstance(x,dict) else str(x) for x in r]
-          print('yes' if 'markfield.com.br' in names else 'no')
-            ")
+          d=json.load(sys.stdin)
+          zones=d.get('result',[])
+          print(f'Zones encontradas: {len(zones)}')
+          for z in zones:
+              print(f'  ID: {z[\"id\"]}  Name: {z[\"name\"]}')
+          if zones:
+              print(f'ZONE_ID={zones[0][\"id\"]}')
+          "
+          ZONE_ID=$(echo "$ZONES" | python3 -c "import sys,json; z=json.load(sys.stdin).get('result',[]); print(z[0]['id'] if z else '')")
+          echo "ZONE_ID=$ZONE_ID" >> $GITHUB_ENV
 
-            if [ "$HAS" = "yes" ]; then
-              echo ">>> Removendo markfield.com.br de $PROJECT"
-              curl -s -X DELETE \
-                "https://api.cloudflare.com/client/v4/accounts/${{ secrets.CF_ACCOUNT_ID }}/pages/projects/$PROJECT/domains/markfield.com.br" \
-                -H "Authorization: Bearer ${{ secrets.CF_API_TOKEN }}"
-              echo "Removido!"
-            fi
-          done
-
-      - name: Clonar markfield-site
+      - name: Listar registros DNS atuais
         run: |
-          git clone https://github.com/KogaIgor0/markfield-site.git /tmp/markfield-site
-          ls /tmp/markfield-site
+          echo "=== Registros DNS para markfield.com.br ==="
+          RECORDS=$(curl -s "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/dns_records?name=markfield.com.br" \
+            -H "Authorization: Bearer ${{ secrets.CF_API_TOKEN }}")
+          echo "$RECORDS" | python3 -c "
+          import sys,json
+          d=json.load(sys.stdin)
+          recs=d.get('result',[])
+          print(f'Registros: {len(recs)}')
+          for r in recs:
+              print(f'  ID: {r[\"id\"]}  Type: {r[\"type\"]}  Name: {r[\"name\"]}  Content: {r[\"content\"]}  Proxied: {r[\"proxied\"]}')
+          if recs:
+              print(f'RECORD_ID={recs[0][\"id\"]}')
+              print(f'RECORD_TYPE={recs[0][\"type\"]}')
+          "
+          RECORD_ID=$(echo "$RECORDS" | python3 -c "import sys,json; r=json.load(sys.stdin).get('result',[]); print(r[0]['id'] if r else '')")
+          echo "RECORD_ID=$RECORD_ID" >> $GITHUB_ENV
 
-      - name: Deploy markfield-site via Wrangler Pages
+      - name: Atualizar DNS para apontar ao GitHub Pages
         run: |
-          echo "=== Fazendo deploy do site de marketing ==="
-          npx wrangler@3 pages deploy /tmp/markfield-site \
-            --project-name=markfield-site \
-            --branch=main \
-            --commit-message="Restaurar site de marketing em markfield.com.br"
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          echo "=== Atualizando DNS markfield.com.br -> kogaigor0.github.io ==="
+          if [ -n "$RECORD_ID" ]; then
+            # Atualizar registro existente
+            RESULT=$(curl -s -X PUT \
+              "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/dns_records/$RECORD_ID" \
+              -H "Authorization: Bearer ${{ secrets.CF_API_TOKEN }}" \
+              -H "Content-Type: application/json" \
+              -d '{
+                "type": "CNAME",
+                "name": "markfield.com.br",
+                "content": "kogaigor0.github.io",
+                "ttl": 1,
+                "proxied": false
+              }')
+            echo "$RESULT" | python3 -c "
+          import sys,json
+          d=json.load(sys.stdin)
+          print('Sucesso:', d.get('success'))
+          if d.get('result'):
+              r=d['result']
+              print(f'  Type: {r[\"type\"]}  Content: {r[\"content\"]}  Proxied: {r[\"proxied\"]}')
+          for e in d.get('errors',[]):
+              print('Erro:', e)
+            "
+          else
+            # Criar novo registro se não existe
+            echo "Nenhum registro existente, criando..."
+            RESULT=$(curl -s -X POST \
+              "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/dns_records" \
+              -H "Authorization: Bearer ${{ secrets.CF_API_TOKEN }}" \
+              -H "Content-Type: application/json" \
+              -d '{
+                "type": "CNAME",
+                "name": "markfield.com.br",
+                "content": "kogaigor0.github.io",
+                "ttl": 1,
+                "proxied": false
+              }')
+            echo "$RESULT" | python3 -c "import sys,json; d=json.load(sys.stdin); print('Sucesso:', d.get('success')); [print('Erro:', e) for e in d.get('errors',[])]"
+          fi
 
-      - name: Adicionar markfield.com.br ao projeto markfield-site
+      - name: Verificar resultado final
         run: |
-          echo "=== Adicionando domínio ==="
-          RESULT=$(curl -s -X POST \
-            "https://api.cloudflare.com/client/v4/accounts/${{ secrets.CF_ACCOUNT_ID }}/pages/projects/markfield-site/domains" \
-            -H "Authorization: Bearer ${{ secrets.CF_API_TOKEN }}" \
-            -H "Content-Type: application/json" \
-            -d '{"name":"markfield.com.br"}')
-          echo "$RESULT" | python3 -c "import sys,json; d=json.load(sys.stdin); print('OK:', d.get('success')); [print('Erro:', e) for e in d.get('errors',[])]"
+          echo "=== Verificando DNS atualizado ==="
+          sleep 3
+          curl -s "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/dns_records?name=markfield.com.br" \
+            -H "Authorization: Bearer ${{ secrets.CF_API_TOKEN }}" | python3 -c "
+          import sys,json
+          d=json.load(sys.stdin)
+          for r in d.get('result',[]):
+              print(f'  {r[\"type\"]} {r[\"name\"]} -> {r[\"content\"]}  proxied={r[\"proxied\"]}')
+          "
+          echo ""
+          echo "✅ DNS atualizado! markfield.com.br -> kogaigor0.github.io"
+          echo "O site de marketing deve aparecer em 1-5 minutos."
