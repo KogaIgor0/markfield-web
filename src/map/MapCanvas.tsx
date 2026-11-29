@@ -14,6 +14,9 @@ import {
   BDGD_SRC,
   type BdgdCarregamentoResultado,
 } from "./bdgd";
+import { PMTiles } from "pmtiles";
+import { VectorTile } from "@mapbox/vector-tile";
+import Pbf from "pbf";
 import {
   inicializarCamadaKmlRede,
   carregarKmlRede,
@@ -1567,99 +1570,292 @@ export function MapCanvas(props: MapCanvasProps) {
       callback(area);
     };
 
-    // Fase 3 — carrega tiles de TODA a área antes de capturar.
+    // Fase 3 — acesso direto ao PMTiles para captura independente do viewport.
     //
-    // Problema: querySourceFeatures (PMTiles vector source) só retorna features de tiles
-    // que já foram carregados no cache do browser. Tiles fora do viewport nunca entram no
-    // cache, tornando impossível criar projetos grandes com um único fitBounds.
+    // Problema raiz: querySourceFeatures (PMTiles vector source) só retorna features de
+    // tiles CARREGADOS no cache do browser. Tiles fora do viewport nunca entram no cache.
+    // Pior: quando a prancha abre (setMostrarPrancha=true no mesmo render), o MapLibre
+    // pode pausar o render — jumpTo+idle não carrega tiles se o canvas está oculto.
     //
-    // Solução: varredura sistemática do bbox por seções de ~4 tiles (≈ 4.8 km a ~22° S).
-    // Para cada seção, `jumpTo` posiciona o viewport e aguarda `idle` (tiles carregados).
-    // Ao final, querySourceFeatures retorna features de TODOS os tiles do bbox.
+    // Solução definitiva: quando há um bbox definido e as sources são PMTiles, usa
+    // PMTiles.getZxy() diretamente via HTTP range-requests — independente do viewport
+    // e do estado de render do mapa.
     //
     // O bbox de captura usa a mesma hierarquia de fazerCaptura():
-    // capturaBboxRef (prancha-flow) > areaBdgd.bbox (recaptura de área existente)
+    //   capturaBboxRef (prancha-flow) > areaBdgd.bbox (recaptura de área existente)
+
     const _capBbox = capturaBboxRef.current;
     const _areaBbox = propsRef.current.areaBdgd?.bbox;
     const bboxParaCaptura = _capBbox
       ? { oeste: _capBbox[0], sul: _capBbox[1], leste: _capBbox[2], norte: _capBbox[3] }
       : _areaBbox ?? null;
 
-    /** Aguarda o mapa ficar idle, com timeout de segurança. */
+    /** Aguarda o mapa ficar idle, com timeout (usado para fallback sem bbox). */
     const aguardarIdle = (maxMs: number): Promise<void> =>
       new Promise((resolve) => {
         const timer = setTimeout(resolve, maxMs);
         map.once("idle", () => { clearTimeout(timer); resolve(); });
       });
 
-    /**
-     * Varre o bbox por seções de STEP×STEP tiles em zoom 15, garantindo que todos os
-     * tiles da área sejam carregados no cache antes de querySourceFeatures ser chamado.
-     */
-    const varrerTilesBbox = async (bbox: { oeste: number; sul: number; leste: number; norte: number }) => {
-      const ZOOM = 15;
-      const STEP = 4;    // seção de 4×4 tiles ≈ 4.8 km × 4.8 km a ~22° S
-      const N = 1 << ZOOM; // 2^15 = 32768
-
-      // Coordenadas geográficas → índice de tile Web Mercator
-      const lngToTx = (lng: number) => Math.floor((lng + 180) / 360 * N);
-      const latToTy = (lat: number) => {
-        const r = lat * Math.PI / 180;
-        return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * N);
-      };
-      // Índice de tile → coordenada geográfica do CENTRO do tile
-      const txToLng = (tx: number) => (tx + 0.5) / N * 360 - 180;
-      const tyToLat = (ty: number) => {
-        const n = Math.PI - 2 * Math.PI * (ty + 0.5) / N;
-        return 180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
-      };
-
-      const txMin = lngToTx(bbox.oeste);
-      const txMax = lngToTx(bbox.leste);
-      const tyMin = latToTy(bbox.norte); // y menor = norte (tiles crescem para sul)
-      const tyMax = latToTy(bbox.sul);   // y maior = sul
-
-      const nSecX = Math.ceil((txMax - txMin + 1) / STEP);
-      const nSecY = Math.ceil((tyMax - tyMin + 1) / STEP);
-
-      // Bbox pequeno (cabe em 1 seção): fitBounds inicial já carregou tudo — sem varredura
-      if (nSecX <= 1 && nSecY <= 1) return;
-
-      console.log(
-        `[BDGD] Varrendo área: ${nSecX}×${nSecY} seções | ` +
-        `${txMax - txMin + 1}×${tyMax - tyMin + 1} tiles (zoom ${ZOOM}) | ` +
-        `~${nSecX * nSecY * 2}s estimados`
-      );
-
-      for (let ix = 0; ix < nSecX && !cancelado; ix++) {
-        for (let iy = 0; iy < nSecY && !cancelado; iy++) {
-          // Centro da seção em coordenadas de tile
-          const txCentro = txMin + ix * STEP + STEP / 2;
-          const tyCentro = tyMin + iy * STEP + STEP / 2;
-          map.jumpTo({ center: [txToLng(txCentro), tyToLat(tyCentro)], zoom: ZOOM });
-          await aguardarIdle(6000);
-        }
-      }
+    // Conversores de coordenada geográfica ↔ índice de tile Web Mercator (zoom 15)
+    const ZOOM_CAPTURA = 15;
+    const NTILES = 1 << ZOOM_CAPTURA; // 32768
+    const lngToTx = (lng: number) => Math.floor((lng + 180) / 360 * NTILES);
+    const latToTy = (lat: number) => {
+      const r = lat * Math.PI / 180;
+      return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * NTILES);
+    };
+    // Coordenada local do tile (0–4096) → grau geográfico
+    const tileXToLng = (tx: number, frac: number) => (tx + frac / 4096) / NTILES * 360 - 180;
+    const tileYToLat = (ty: number, frac: number) => {
+      const n = Math.PI - 2 * Math.PI * (ty + frac / 4096) / NTILES;
+      return 180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
     };
 
-    // Executa carregamento de tiles e captura de forma assíncrona
+    /**
+     * Lê postes diretamente do PMTiles via HTTP range-requests.
+     * Busca TODOS os tiles do bbox independentemente do viewport do mapa.
+     */
+    const lerPostesPMTiles = async (
+      pmtilesUrl: string,
+      bbox: [number, number, number, number],
+    ): Promise<PosteBdgd[]> => {
+      const pt = new PMTiles(pmtilesUrl);
+      const txMin = lngToTx(bbox[0]); // oeste
+      const txMax = lngToTx(bbox[2]); // leste
+      const tyMin = latToTy(bbox[3]); // norte → y menor
+      const tyMax = latToTy(bbox[1]); // sul   → y maior
+
+      const tiles: Array<[number, number]> = [];
+      for (let tx = txMin; tx <= txMax; tx++) {
+        for (let ty = tyMin; ty <= tyMax; ty++) tiles.push([tx, ty]);
+      }
+      console.log(
+        `[BDGD] Postes PMTiles direto: ${tiles.length} tiles ` +
+        `(${txMax - txMin + 1}×${tyMax - tyMin + 1} zoom ${ZOOM_CAPTURA})`
+      );
+
+      const postes: PosteBdgd[] = [];
+      const seenIds = new Set<string>();
+      const BATCH = 20;
+
+      for (let i = 0; i < tiles.length && !cancelado; i += BATCH) {
+        const batch = tiles.slice(i, i + BATCH);
+        await Promise.all(batch.map(async ([tx, ty]) => {
+          if (cancelado) return;
+          try {
+            const result = await pt.getZxy(ZOOM_CAPTURA, tx, ty);
+            if (!result?.data || cancelado) return;
+            const tile = new VectorTile(new Pbf(result.data));
+            const layer = tile.layers["postes"];
+            if (!layer) return;
+            for (let j = 0; j < layer.length; j++) {
+              const feat = layer.feature(j);
+              const geom = feat.loadGeometry();
+              if (!geom?.[0]?.[0]) continue;
+              const { x, y } = geom[0][0];
+              const lng = tileXToLng(tx, x);
+              const lat = tileYToLat(ty, y);
+              if (lng < bbox[0] || lng > bbox[2] || lat < bbox[1] || lat > bbox[3]) continue;
+              const p = feat.properties;
+              const toStr = (v: unknown) =>
+                typeof v === "string" ? v.trim() || undefined :
+                typeof v === "number" ? String(v) : undefined;
+              const toNum = (v: unknown) =>
+                typeof v === "number" ? v :
+                typeof v === "string" ? (parseFloat(v) || undefined) : undefined;
+              const codId = toStr(p["COD_ID"]);
+              // Dedup: mesmo poste pode aparecer em tiles adjacentes
+              if (codId && seenIds.has(codId)) continue;
+              if (codId) seenIds.add(codId);
+              postes.push({
+                wgs84: { lat, lng },
+                tipEst: toStr(p["TIP_EST"]) ?? (p["TIP_EST"] != null ? p["TIP_EST"] as string | number : undefined),
+                altEst: toNum(p["ALT_EST"]),
+                tipOpe: toStr(p["TIP_OPE"]) ?? (p["TIP_OPE"] != null ? p["TIP_OPE"] as string | number : undefined),
+                codId,
+              });
+            }
+          } catch { /* tile não encontrado ou erro de parsing — ignorar */ }
+        }));
+      }
+      return postes;
+    };
+
+    /**
+     * Lê segmentos de rede MT diretamente do PMTiles via HTTP range-requests.
+     * Inclui TODOS os segmentos do bbox (sem limite artificial).
+     */
+    const lerRedeMTPMTiles = async (
+      pmtilesUrl: string,
+      bbox: [number, number, number, number],
+    ): Promise<SegmentoMT[]> => {
+      const pt = new PMTiles(pmtilesUrl);
+      const txMin = lngToTx(bbox[0]);
+      const txMax = lngToTx(bbox[2]);
+      const tyMin = latToTy(bbox[3]);
+      const tyMax = latToTy(bbox[1]);
+
+      const tiles: Array<[number, number]> = [];
+      for (let tx = txMin; tx <= txMax; tx++) {
+        for (let ty = tyMin; ty <= tyMax; ty++) tiles.push([tx, ty]);
+      }
+      console.log(`[BDGD] Rede MT PMTiles direto: ${tiles.length} tiles (zoom ${ZOOM_CAPTURA})`);
+
+      const derivacao = propsRef.current.wgs84Derivacao;
+      type MTCandidato = { de: LatLng; ate: LatLng; distSq: number; props: Record<string, unknown> };
+      const candidatos: MTCandidato[] = [];
+      const seenSegs = new Set<string>();
+      const BATCH = 20;
+
+      for (let i = 0; i < tiles.length && !cancelado; i += BATCH) {
+        const batch = tiles.slice(i, i + BATCH);
+        await Promise.all(batch.map(async ([tx, ty]) => {
+          if (cancelado) return;
+          try {
+            const result = await pt.getZxy(ZOOM_CAPTURA, tx, ty);
+            if (!result?.data || cancelado) return;
+            const tile = new VectorTile(new Pbf(result.data));
+            const layer = tile.layers["rede_mt"];
+            if (!layer) return;
+            for (let j = 0; j < layer.length; j++) {
+              const feat = layer.feature(j);
+              if (feat.type !== 2) continue; // 2 = LineString
+              const geom = feat.loadGeometry();
+              const props = feat.properties as Record<string, unknown>;
+              for (const ring of geom) {
+                for (let k = 0; k < ring.length - 1; k++) {
+                  const de: LatLng = {
+                    lng: tileXToLng(tx, ring[k].x),
+                    lat: tileYToLat(ty, ring[k].y),
+                  };
+                  const ate: LatLng = {
+                    lng: tileXToLng(tx, ring[k + 1].x),
+                    lat: tileYToLat(ty, ring[k + 1].y),
+                  };
+                  const midLng = (de.lng + ate.lng) / 2;
+                  const midLat = (de.lat + ate.lat) / 2;
+                  if (midLng < bbox[0] || midLng > bbox[2] || midLat < bbox[1] || midLat > bbox[3]) continue;
+                  // Dedup: segmentos nas bordas de tile podem aparecer duplicados
+                  const key = `${de.lng.toFixed(5)},${de.lat.toFixed(5)}-${ate.lng.toFixed(5)},${ate.lat.toFixed(5)}`;
+                  if (seenSegs.has(key)) continue;
+                  seenSegs.add(key);
+                  const d = derivacao
+                    ? (midLat - derivacao.lat) ** 2 + (midLng - derivacao.lng) ** 2
+                    : 0;
+                  candidatos.push({ de, ate, distSq: d, props });
+                }
+              }
+            }
+          } catch { /* ignorar */ }
+        }));
+      }
+
+      candidatos.sort((a, b) => a.distSq - b.distSq);
+      return candidatos.map(c => {
+        const p = c.props;
+        const toStr = (v: unknown) => typeof v === "string" ? v.trim() || undefined : undefined;
+        const toNum = (v: unknown) =>
+          typeof v === "number" ? v :
+          typeof v === "string" ? (parseFloat(v) || undefined) : undefined;
+        const tipo = toStr(p["TIP_CND"]);
+        const secaoMm2 = toNum(p["CRS_CND"]);
+        const tensaoKv = toNum(p["TEN_OPE"]);
+        const cabo = (tipo != null || secaoMm2 != null || tensaoKv != null)
+          ? { tipo, secaoMm2, tensaoKv }
+          : undefined;
+        return { de: c.de, ate: c.ate, ...(cabo ? { cabo } : {}) };
+      });
+    };
+
+    // Execução assíncrona
     (async () => {
       if (bboxParaCaptura) {
-        const { oeste, sul, leste, norte } = bboxParaCaptura;
+        const bbox: [number, number, number, number] = [
+          bboxParaCaptura.oeste, bboxParaCaptura.sul,
+          bboxParaCaptura.leste, bboxParaCaptura.norte,
+        ];
 
-        // 1. Vai até a área — inicia carregamento dos tiles centrais e orienta o usuário
-        // minZoom 15: tiles de detalhe (postes, segmentos, trafos) só existem nesse zoom+
-        map.fitBounds([oeste, sul, leste, norte] as [number, number, number, number], {
-          padding: 60, maxZoom: 17, minZoom: 15,
-        });
+        // Orienta visualmente o usuário na área (não bloqueia a captura PMTiles)
+        map.fitBounds(bbox, { padding: 60, maxZoom: 17, minZoom: 15 });
+
+        // Verifica se as sources são PMTiles — extraindo a URL do source MapLibre
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const postesRaw = map.getSource(BDGD_SRC.postes) as any;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const redeMTRaw = map.getSource(BDGD_SRC.redeMT) as any;
+        const pmtilesPostesUrl = typeof postesRaw?.url === "string" && postesRaw.url.startsWith("pmtiles://")
+          ? postesRaw.url.replace("pmtiles://", "")
+          : null;
+        const pmtilesRedeMTUrl = typeof redeMTRaw?.url === "string" && redeMTRaw.url.startsWith("pmtiles://")
+          ? redeMTRaw.url.replace("pmtiles://", "")
+          : null;
+
+        if (pmtilesPostesUrl || pmtilesRedeMTUrl) {
+          if (cancelado) return;
+
+          // Busca postes e rede MT diretamente via PMTiles (paralelo)
+          const [postesBdgd, segmentosMT] = await Promise.all([
+            pmtilesPostesUrl
+              ? lerPostesPMTiles(pmtilesPostesUrl, bbox)
+              : Promise.resolve<PosteBdgd[]>([]),
+            pmtilesRedeMTUrl
+              ? lerRedeMTPMTiles(pmtilesRedeMTUrl, bbox)
+              : Promise.resolve<SegmentoMT[]>([]),
+          ]);
+
+          if (cancelado) return;
+
+          // Trafos: GeoJSON (totalmente carregado em memória) — querySourceFeatures ok sem viewport
+          const trafosCapturados: TrafoExistente[] = [];
+          try {
+            const trafFeatures = map.getSource(BDGD_SRC.transformadores)
+              ? map.querySourceFeatures(BDGD_SRC.transformadores)
+              : [];
+            for (const f of trafFeatures) {
+              if (f.geometry.type !== "Point") continue;
+              const [lng, lat] = f.geometry.coordinates;
+              if (lng < bbox[0] || lng > bbox[2] || lat < bbox[1] || lat > bbox[3]) continue;
+              const props = f.properties ?? {};
+              const label =
+                (props["COD_ID"] as string | undefined) ??
+                (props["CTMT"] as string | undefined) ??
+                (props["PRI_SUB"] as string | undefined);
+              trafosCapturados.push({ wgs84: { lat, lng }, label });
+            }
+          } catch { /* silencioso */ }
+
+          if (cancelado) return;
+
+          console.log(
+            `[BDGD] Captura direta PMTiles: ${postesBdgd.length} postes, ` +
+            `${segmentosMT.length} segmentos MT, ${trafosCapturados.length} trafos`
+          );
+
+          const callback = propsRef.current.onAreaBdgdCapturada;
+          if (!callback) return;
+
+          const existingBbox = propsRef.current.areaBdgd?.bbox;
+          const bounds = map.getBounds();
+          const area: AreaBdgd = {
+            bbox: existingBbox ?? {
+              norte: bounds.getNorth(), sul: bounds.getSouth(),
+              leste: bounds.getEast(), oeste: bounds.getWest(),
+            },
+            postesBdgd,
+            segmentosMT,
+            trafos: trafosCapturados,
+          };
+          callback(area);
+          return; // captura direta concluída — não precisa de fazerCaptura()
+        }
+
+        // Fallback: sources não são PMTiles (ex.: distribuidora sem postes em PMTiles)
+        // Aguarda tiles carregarem no viewport após fitBounds e usa querySourceFeatures
         await aguardarIdle(15000);
         if (cancelado) return;
-
-        // 2. Varre seções adicionais para bboxes maiores que ~1 viewport
-        await varrerTilesBbox(bboxParaCaptura);
-        if (cancelado) return;
       } else {
-        // Sem área definida: aguarda possível race condition de PMTiles antes da captura
+        // Sem bbox: aguarda possível race condition de PMTiles antes da captura por viewport
         const temFonteMT = !!map.getSource(BDGD_SRC.redeMT);
         if (temFonteMT) {
           await aguardarIdle(15000);
@@ -1667,7 +1863,7 @@ export function MapCanvas(props: MapCanvasProps) {
         }
       }
 
-      // 3. Captura — todos os tiles da área estão no cache
+      // Fallback: captura via querySourceFeatures (tiles no cache do viewport)
       fazerCaptura();
     })();
 
