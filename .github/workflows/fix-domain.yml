@@ -8,55 +8,34 @@ jobs:
     runs-on: ubuntu-latest
     env:
       CF_TOKEN: ${{ secrets.CF_API_TOKEN }}
-      CF_ACCOUNT: ${{ secrets.CF_ACCOUNT_ID }}
     steps:
-      - name: Verificar headers completos do servidor
+      - name: Verificar servidor e tentar NS1 API
         run: |
-          echo "=== curl -v para ver todos os headers ==="
-          VERBOSE=$(curl -sv --max-time 15 "https://markfield.com.br/" 2>&1 | head -60)
-          echo "$VERBOSE"
+          echo "=== Headers HTTP via curl -sI ==="
+          HEADERS=$(curl -sI --max-time 15 "https://markfield.com.br/" 2>&1)
+          echo "$HEADERS"
+          echo "::notice title=AllHeaders::$(echo "$HEADERS" | tr '\n' '|' | head -c 700)"
 
-          SERVER=$(echo "$VERBOSE" | grep -i "server:" | head -3 | tr '\n' '|')
-          CF_RAY=$(echo "$VERBOSE" | grep -i "cf-ray\|cloudflare\|cf-cache" | head -3 | tr '\n' '|')
-          AMZN=$(echo "$VERBOSE" | grep -i "amzn\|x-amzn\|x-aws\|via:" | head -3 | tr '\n' '|')
-          LOCATION=$(echo "$VERBOSE" | grep -i "location:" | head -2 | tr '\n' '|')
-          ALL_HEADERS=$(echo "$VERBOSE" | grep "^< " | tr '\n' '|' | head -c 600)
+          echo "=== Testar markfield-web.pages.dev ==="
+          PAGES_DEV=$(curl -sI --max-time 10 "https://markfield-web.pages.dev/" 2>&1 | head -20)
+          echo "$PAGES_DEV"
+          echo "::notice title=PagesDev::$(echo "$PAGES_DEV" | tr '\n' '|' | head -c 400)"
 
-          echo "::notice title=ServerHeader::${SERVER:-NONE}"
-          echo "::notice title=CloudflareHeaders::${CF_RAY:-NONE}"
-          echo "::notice title=AWSHeaders::${AMZN:-NONE}"
-          echo "::notice title=AllHeaders::$ALL_HEADERS"
+          echo "=== Verificar IP via whois ==="
+          whois 52.52.192.191 2>&1 | grep -i "orgname\|netname\|descr\|country\|org-name" | head -5
+          WHOIS_INFO=$(whois 52.52.192.191 2>&1 | grep -i "orgname\|netname" | head -3 | tr '\n' '|')
+          echo "::notice title=WHOISIp::$WHOIS_INFO"
 
-          echo "=== dig detalhado ==="
-          dig markfield.com.br A +noall +answer 2>&1
-          dig markfield.com.br CNAME +noall +answer 2>&1
-          dig markfield.com.br NS +noall +answer 2>&1
-          NS_RESULT=$(dig markfield.com.br NS +noall +answer 2>&1 | tr '\n' '|')
-          echo "::notice title=NSRecords::$NS_RESULT"
+          echo "=== Testar AWS Amplify domain ==="
+          AMPLIFY=$(curl -sI --max-time 10 "https://markfield.com.br/" -H "Host: markfield.com.br" 2>&1 | grep -i "amplify\|x-amz" | head -5)
+          echo "Amplify headers: $AMPLIFY"
 
-          CNAME_RESULT=$(dig markfield.com.br CNAME +noall +answer 2>&1 | tr '\n' '|')
-          echo "::notice title=CNAMERecord::${CNAME_RESULT:-NONE}"
+          echo "=== Nmap para ver o que roda na porta 443 ==="
+          nmap -sV --version-intensity 5 -p 443 52.52.192.191 2>&1 | grep -v "^#\|^Starting\|^Warning" | head -20
+          NMAP_RESULT=$(nmap -sV -p 443 52.52.192.191 2>&1 | grep "443\|service\|VERSION" | head -5 | tr '\n' '|')
+          echo "::notice title=NmapResult::$NMAP_RESULT"
 
-      - name: Verificar se Pages project existe via Cloudflare
-        run: |
-          echo "=== Listar todos Pages projects em ambas as contas ==="
-
-          # Conta do secret CF_ACCOUNT
-          P1=$(curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/pages/projects" -H "Authorization: Bearer $CF_TOKEN")
-          P1_INFO=$(echo "$P1" | python3 -c "import sys,json; d=json.load(sys.stdin); print('account='+str('$CF_ACCOUNT')[:12]+'... success='+str(d.get('success'))+' count='+str(len(d.get('result',[])))+'|'+str([r.get('name') for r in d.get('result',[])]))" 2>&1 || echo "ERR")
-          echo "::notice title=PagesCFACCOUNT::$P1_INFO"
-
-          # Pegar account ID real via API
-          REAL_ACC=$(curl -s "https://api.cloudflare.com/client/v4/accounts" -H "Authorization: Bearer $CF_TOKEN" | python3 -c "import sys,json; d=json.load(sys.stdin); r=d.get('result',[]); print(r[0].get('id','') if r else '')" 2>/dev/null || echo "")
-          echo "Real account: $REAL_ACC"
-          echo "Secret account: $CF_ACCOUNT"
-
-          if [ "$REAL_ACC" != "$CF_ACCOUNT" ]; then
-            P2=$(curl -s "https://api.cloudflare.com/client/v4/accounts/$REAL_ACC/pages/projects" -H "Authorization: Bearer $CF_TOKEN")
-            P2_INFO=$(echo "$P2" | python3 -c "import sys,json; d=json.load(sys.stdin); print('account='+str('$REAL_ACC')[:12]+'... success='+str(d.get('success'))+' count='+str(len(d.get('result',[])))+'|'+str([r.get('name') for r in d.get('result',[])]))" 2>&1 || echo "ERR")
-            echo "::notice title=PagesRealAcc::$P2_INFO"
-          fi
-
-          # Verificar subdomain padrao do Pages markfield-web
-          SUBDOMAIN_CHECK=$(curl -s --max-time 10 "https://markfield-web.pages.dev/" | python3 -c "import sys,re; c=sys.stdin.read(); t=re.search(r'<title>(.*?)</title>',c,re.I); print(t.group(1) if t else 'NO_TITLE')" 2>&1 || echo "NAO_ACESSIVEL")
-          echo "::notice title=PagesDev::$SUBDOMAIN_CHECK"
+          echo "=== Verificar se NS1 API key nos secrets ==="
+          echo "NS1_KEY exists: $([ -n "$NS1_API_KEY" ] && echo YES || echo NO)"
+        env:
+          NS1_API_KEY: ${{ secrets.NS1_API_KEY }}
