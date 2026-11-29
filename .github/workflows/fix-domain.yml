@@ -7,25 +7,31 @@ jobs:
   fix-domain:
     runs-on: ubuntu-latest
     steps:
-      - name: Verificar se Netlify recebeu o deploy
+      - name: Verificar secrets disponiveis e tentar Netlify deploy hook
         run: |
-          echo "=== HTML bruto de markfield.com.br ==="
-          BODY=$(curl -s --max-time 15 "https://markfield.com.br/" 2>&1)
-          echo "Primeiros 300 chars:"
-          echo "$BODY" | head -c 300
+          echo "=== Verificar secrets ==="
+          echo "NETLIFY_AUTH_TOKEN: $([ -n "$NETLIFY_AUTH_TOKEN" ] && echo EXISTS || echo MISSING)"
+          echo "NETLIFY_SITE_ID: $([ -n "$NETLIFY_SITE_ID" ] && echo EXISTS || echo MISSING)"
+          echo "NETLIFY_DEPLOY_HOOK: $([ -n "$NETLIFY_DEPLOY_HOOK" ] && echo EXISTS || echo MISSING)"
 
-          HAS_MARKER=$(echo "$BODY" | grep -c "markfield-netlify-test-20261129" || echo "0")
-          HAS_MARKETING=$(echo "$BODY" | grep -c "Georreferenciamento\|Participe\|app mobile" || echo "0")
-          HAS_REACT=$(echo "$BODY" | grep -co "index-[A-Za-z0-9]*\.js" || echo "0")
-          TITLE=$(echo "$BODY" | python3 -c "import sys,re; c=sys.stdin.read(); t=re.search(r'<title>(.*?)</title>',c,re.I); print(t.group(1) if t else 'NO_TITLE')" 2>&1 || echo "ERR")
+          SECRETS="NETLIFY_AUTH=$([ -n "$NETLIFY_AUTH_TOKEN" ] && echo YES || echo NO)|NETLIFY_SITE=$([ -n "$NETLIFY_SITE_ID" ] && echo YES || echo NO)|HOOK=$([ -n "$NETLIFY_DEPLOY_HOOK" ] && echo YES || echo NO)"
+          echo "::notice title=SecretsAvailable::$SECRETS"
 
-          echo "::notice title=CheckResult::title=$TITLE marker=$HAS_MARKER marketing=$HAS_MARKETING react_scripts=$HAS_REACT"
-          echo "::notice title=Title::$TITLE"
-
-          if [ "$HAS_MARKER" -gt 0 ]; then
-            echo "MARCADOR ENCONTRADO - Netlify esta recebendo deploys do GitHub!"
-          elif [ "$HAS_MARKETING" -gt 0 ]; then
-            echo "SITE DE MARKETING detectado - mas marcador nao encontrado (pode ser cache)"
-          else
-            echo "APP REACT detectado OU cache da versao anterior. Netlify pode nao estar conectado ao GitHub."
+          if [ -n "$NETLIFY_DEPLOY_HOOK" ]; then
+            echo "Disparando deploy hook do Netlify..."
+            HOOK_RESULT=$(curl -s -X POST "$NETLIFY_DEPLOY_HOOK")
+            echo "Hook result: $HOOK_RESULT"
+            echo "::notice title=HookResult::$HOOK_RESULT"
           fi
+
+          if [ -n "$NETLIFY_AUTH_TOKEN" ] && [ -n "$NETLIFY_SITE_ID" ]; then
+            echo "Iniciando deploy via Netlify CLI..."
+            git clone "https://github.com/KogaIgor0/markfield-web.git" /tmp/mw
+            cd /tmp/mw
+            npm install -g netlify-cli 2>&1 | tail -3
+            netlify deploy --prod --dir=dist --site="$NETLIFY_SITE_ID" --auth="$NETLIFY_AUTH_TOKEN" 2>&1
+          fi
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+          NETLIFY_DEPLOY_HOOK: ${{ secrets.NETLIFY_DEPLOY_HOOK }}
