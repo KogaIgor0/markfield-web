@@ -87,12 +87,17 @@ jobs:
           echo "=== Deploy do Worker com conteudo correto ==="
           npm install -g wrangler 2>&1 | tail -3
 
-          cat > /tmp/site/wrangler.toml << 'TOML'
-name = "markfield-site"
-compatibility_date = "2024-01-01"
+          python3 -c "
+content = '''name = \"markfield-site\"
+compatibility_date = \"2024-01-01\"
 [assets]
-directory = "."
-TOML
+directory = \".\"
+'''
+with open('/tmp/site/wrangler.toml','w') as f:
+    f.write(content)
+"
+          echo "wrangler.toml criado:"
+          cat /tmp/site/wrangler.toml
 
           cd /tmp/site
           npx wrangler deploy --env "" 2>&1 | tail -20
