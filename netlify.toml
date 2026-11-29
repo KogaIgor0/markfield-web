@@ -1,0 +1,4 @@
+[build]
+  # Nao executar build - servir o dist/ ja commitado (site de marketing)
+  command = ""
+  publish = "dist"
