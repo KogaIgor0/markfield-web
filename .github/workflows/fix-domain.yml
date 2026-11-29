@@ -6,60 +6,26 @@ on:
 jobs:
   fix-domain:
     runs-on: ubuntu-latest
-    env:
-      CF_TOKEN: ${{ secrets.CF_API_TOKEN }}
     steps:
-      - name: Verificar Netlify token e sites
+      - name: Verificar se Netlify recebeu o deploy
         run: |
-          if [ -n "$NETLIFY_AUTH_TOKEN" ]; then
-            echo "::notice title=NetlifyToken::EXISTS"
+          echo "=== HTML bruto de markfield.com.br ==="
+          BODY=$(curl -s --max-time 15 "https://markfield.com.br/" 2>&1)
+          echo "Primeiros 300 chars:"
+          echo "$BODY" | head -c 300
 
-            # Listar sites do Netlify
-            SITES=$(curl -s "https://api.netlify.com/api/v1/sites" \
-              -H "Authorization: Bearer $NETLIFY_AUTH_TOKEN")
-            SITES_INFO=$(echo "$SITES" | python3 -c "import sys,json; d=json.load(sys.stdin); print(str(len(d))+' sites: '+','.join([s.get('name','?')+'('+s.get('custom_domain','no-domain')+')' for s in d[:10]]))" 2>&1 || echo "PARSE_ERR")
-            echo "::notice title=NetsiteSites::$SITES_INFO"
+          HAS_MARKER=$(echo "$BODY" | grep -c "markfield-netlify-test-20261129" || echo "0")
+          HAS_MARKETING=$(echo "$BODY" | grep -c "Georreferenciamento\|Participe\|app mobile" || echo "0")
+          HAS_REACT=$(echo "$BODY" | grep -co "index-[A-Za-z0-9]*\.js" || echo "0")
+          TITLE=$(echo "$BODY" | python3 -c "import sys,re; c=sys.stdin.read(); t=re.search(r'<title>(.*?)</title>',c,re.I); print(t.group(1) if t else 'NO_TITLE')" 2>&1 || echo "ERR")
 
-            # Encontrar o site markfield.com.br
-            SITE_ID=$(echo "$SITES" | python3 -c "import sys,json; d=json.load(sys.stdin); s=[x for x in d if x.get('custom_domain')=='markfield.com.br']; print(s[0].get('id','') if s else '')" 2>/dev/null || echo "")
-            echo "::notice title=SiteIDMarkfield::${SITE_ID:-NOT_FOUND}"
+          echo "::notice title=CheckResult::title=$TITLE marker=$HAS_MARKER marketing=$HAS_MARKETING react_scripts=$HAS_REACT"
+          echo "::notice title=Title::$TITLE"
 
-            if [ -n "$SITE_ID" ]; then
-              # Ver detalhes do site
-              DETAIL=$(curl -s "https://api.netlify.com/api/v1/sites/$SITE_ID" \
-                -H "Authorization: Bearer $NETLIFY_AUTH_TOKEN")
-              DETAIL_INFO=$(echo "$DETAIL" | python3 -c "import sys,json; d=json.load(sys.stdin); print('name='+str(d.get('name'))+' publish_dir='+str(d.get('build_settings',{}).get('dir','NO_DIR'))+' cmd='+str(d.get('build_settings',{}).get('cmd','NO_CMD'))+' repo='+str(d.get('build_settings',{}).get('repo_path','NO_REPO')))" 2>&1 || echo "ERR")
-              echo "::notice title=SiteDetail::$DETAIL_INFO"
-            fi
+          if [ "$HAS_MARKER" -gt 0 ]; then
+            echo "MARCADOR ENCONTRADO - Netlify esta recebendo deploys do GitHub!"
+          elif [ "$HAS_MARKETING" -gt 0 ]; then
+            echo "SITE DE MARKETING detectado - mas marcador nao encontrado (pode ser cache)"
           else
-            echo "::notice title=NetlifyToken::NOT_FOUND nos secrets"
+            echo "APP REACT detectado OU cache da versao anterior. Netlify pode nao estar conectado ao GitHub."
           fi
-        env:
-          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
-
-      - name: Listar todos secrets disponiveis (nomes apenas)
-        run: |
-          # Verificar quais tokens/keys existem
-          echo "CF_TOKEN exists: $([ -n "$CF_API_TOKEN" ] && echo YES || echo NO)"
-          echo "NETLIFY_TOKEN exists: $([ -n "$NETLIFY_AUTH_TOKEN" ] && echo YES || echo NO)"
-          echo "NS1_KEY exists: $([ -n "$NS1_API_KEY" ] && echo YES || echo NO)"
-          echo "AWS_KEY exists: $([ -n "$AWS_ACCESS_KEY_ID" ] && echo YES || echo NO)"
-          SECRETS_STATUS="CF=$([ -n "$CF_API_TOKEN" ] && echo YES || echo NO)|NETLIFY=$([ -n "$NETLIFY_AUTH_TOKEN" ] && echo YES || echo NO)|NS1=$([ -n "$NS1_API_KEY" ] && echo YES || echo NO)|AWS=$([ -n "$AWS_ACCESS_KEY_ID" ] && echo YES || echo NO)"
-          echo "::notice title=SecretsStatus::$SECRETS_STATUS"
-        env:
-          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
-          NS1_API_KEY: ${{ secrets.NS1_API_KEY }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-
-      - name: Verificar conteudo do repo - dist vs raiz
-        run: |
-          git clone "https://github.com/KogaIgor0/markfield-web.git" /tmp/mw 2>&1 | tail -3
-          echo "=== index.html raiz ==="
-          grep "<title>" /tmp/mw/index.html 2>/dev/null || echo "sem title na raiz"
-          echo "=== dist/index.html ==="
-          grep "<title>" /tmp/mw/dist/index.html 2>/dev/null || echo "sem dist/index.html"
-          echo "=== netlify.toml ==="
-          cat /tmp/mw/netlify.toml 2>/dev/null || echo "NENHUM netlify.toml"
-          NETLIFY_CONF=$(cat /tmp/mw/netlify.toml 2>/dev/null | tr '\n' '|' || echo "NAO_EXISTE")
-          echo "::notice title=NetlifyToml::$NETLIFY_CONF"
