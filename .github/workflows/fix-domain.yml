@@ -7,41 +7,42 @@ jobs:
   fix-domain:
     runs-on: ubuntu-latest
     steps:
-      - name: Encontrar zone ID de markfield.com.br
+      - name: Encontrar zone ID e registros DNS
         run: |
           echo "=== Buscando zone do domínio ==="
           ZONES=$(curl -s "https://api.cloudflare.com/client/v4/zones?name=markfield.com.br" \
             -H "Authorization: Bearer ${{ secrets.CF_API_TOKEN }}")
-          echo "$ZONES" | python3 -c "
+          echo "Resposta zones: $ZONES" | head -c 500
+
+          ZONE_ID=$(echo "$ZONES" | python3 -c "
           import sys,json
           d=json.load(sys.stdin)
           zones=d.get('result',[])
-          print(f'Zones encontradas: {len(zones)}')
-          for z in zones:
-              print(f'  ID: {z[\"id\"]}  Name: {z[\"name\"]}')
-          if zones:
-              print(f'ZONE_ID={zones[0][\"id\"]}')
-          "
-          ZONE_ID=$(echo "$ZONES" | python3 -c "import sys,json; z=json.load(sys.stdin).get('result',[]); print(z[0]['id'] if z else '')")
+          print(f'Zones: {len(zones)}', file=sys.stderr)
+          print(zones[0]['id'] if zones else '', end='')
+          ")
+          echo "Zone ID: $ZONE_ID"
           echo "ZONE_ID=$ZONE_ID" >> $GITHUB_ENV
 
-      - name: Listar registros DNS atuais
-        run: |
+          if [ -z "$ZONE_ID" ]; then
+            echo "ERRO: Zone não encontrada. Verificar permissões do CF_API_TOKEN (precisa de Zone:Read)"
+            exit 1
+          fi
+
+          echo ""
           echo "=== Registros DNS para markfield.com.br ==="
           RECORDS=$(curl -s "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/dns_records?name=markfield.com.br" \
             -H "Authorization: Bearer ${{ secrets.CF_API_TOKEN }}")
-          echo "$RECORDS" | python3 -c "
+          echo "Registros: $RECORDS" | head -c 1000
+
+          RECORD_ID=$(echo "$RECORDS" | python3 -c "
           import sys,json
-          d=json.load(sys.stdin)
-          recs=d.get('result',[])
-          print(f'Registros: {len(recs)}')
-          for r in recs:
-              print(f'  ID: {r[\"id\"]}  Type: {r[\"type\"]}  Name: {r[\"name\"]}  Content: {r[\"content\"]}  Proxied: {r[\"proxied\"]}')
-          if recs:
-              print(f'RECORD_ID={recs[0][\"id\"]}')
-              print(f'RECORD_TYPE={recs[0][\"type\"]}')
-          "
-          RECORD_ID=$(echo "$RECORDS" | python3 -c "import sys,json; r=json.load(sys.stdin).get('result',[]); print(r[0]['id'] if r else '')")
+          r=json.load(sys.stdin).get('result',[])
+          for rec in r:
+              print(f'  {rec[\"type\"]} -> {rec[\"content\"]}  id={rec[\"id\"]}', file=sys.stderr)
+          print(r[0]['id'] if r else '', end='')
+          ")
+          echo "Record ID: $RECORD_ID"
           echo "RECORD_ID=$RECORD_ID" >> $GITHUB_ENV
 
       - name: Atualizar DNS para apontar ao GitHub Pages
