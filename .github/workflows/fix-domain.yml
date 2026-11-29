@@ -9,33 +9,91 @@ jobs:
     env:
       CF_TOKEN: ${{ secrets.CF_API_TOKEN }}
     steps:
-      - name: Verificar servidor e tentar NS1 API
+      - name: Verificar servidor HTTP via Python
         run: |
-          echo "=== Headers HTTP via curl -sI ==="
-          HEADERS=$(curl -sI --max-time 15 "https://markfield.com.br/" 2>&1)
-          echo "$HEADERS"
-          echo "::notice title=AllHeaders::$(echo "$HEADERS" | tr '\n' '|' | head -c 700)"
+          python3 << 'PYEOF'
+          import urllib.request, urllib.error, ssl, json, subprocess, os
 
-          echo "=== Testar markfield-web.pages.dev ==="
-          PAGES_DEV=$(curl -sI --max-time 10 "https://markfield-web.pages.dev/" 2>&1 | head -20)
-          echo "$PAGES_DEV"
-          echo "::notice title=PagesDev::$(echo "$PAGES_DEV" | tr '\n' '|' | head -c 400)"
+          print("=== Headers de markfield.com.br ===")
+          ctx = ssl.create_default_context()
+          try:
+              req = urllib.request.Request(
+                  "https://markfield.com.br/",
+                  headers={"User-Agent": "curl/7.88.1"}
+              )
+              with urllib.request.urlopen(req, context=ctx, timeout=15) as r:
+                  print("Status:", r.status)
+                  for k, v in r.headers.items():
+                      print(f"  {k}: {v}")
+                  body_start = r.read(500).decode('utf-8', errors='replace')
+                  print("Body start:", body_start[:300])
+          except Exception as e:
+              print("ERROR:", e)
+          PYEOF
 
-          echo "=== Verificar IP via whois ==="
-          whois 52.52.192.191 2>&1 | grep -i "orgname\|netname\|descr\|country\|org-name" | head -5
-          WHOIS_INFO=$(whois 52.52.192.191 2>&1 | grep -i "orgname\|netname" | head -3 | tr '\n' '|')
-          echo "::notice title=WHOISIp::$WHOIS_INFO"
+          # Salvar resultado em arquivo para annotation
+          python3 - << 'PYEOF2'
+          import urllib.request, ssl, os, subprocess
 
-          echo "=== Testar AWS Amplify domain ==="
-          AMPLIFY=$(curl -sI --max-time 10 "https://markfield.com.br/" -H "Host: markfield.com.br" 2>&1 | grep -i "amplify\|x-amz" | head -5)
-          echo "Amplify headers: $AMPLIFY"
+          ctx = ssl.create_default_context()
+          headers_dict = {}
+          body_start = ""
+          try:
+              req = urllib.request.Request("https://markfield.com.br/", headers={"User-Agent": "curl/7.88.1"})
+              with urllib.request.urlopen(req, context=ctx, timeout=15) as r:
+                  for k, v in r.headers.items():
+                      headers_dict[k] = v
+                  body_start = r.read(500).decode('utf-8', errors='replace')
+          except Exception as e:
+              headers_dict["ERROR"] = str(e)
 
-          echo "=== Nmap para ver o que roda na porta 443 ==="
-          nmap -sV --version-intensity 5 -p 443 52.52.192.191 2>&1 | grep -v "^#\|^Starting\|^Warning" | head -20
-          NMAP_RESULT=$(nmap -sV -p 443 52.52.192.191 2>&1 | grep "443\|service\|VERSION" | head -5 | tr '\n' '|')
-          echo "::notice title=NmapResult::$NMAP_RESULT"
+          important = ["server", "x-powered-by", "via", "x-amzn-requestid", "x-amz-cf-id",
+                       "x-amz-cf-pop", "cf-ray", "x-amplify-ttl", "x-cache", "content-type",
+                       "x-envoy-upstream-service-time", "x-request-id"]
+          found = {k: headers_dict.get(k, headers_dict.get(k.title(), None)) for k in important}
+          found = {k: v for k, v in found.items() if v}
 
-          echo "=== Verificar se NS1 API key nos secrets ==="
-          echo "NS1_KEY exists: $([ -n "$NS1_API_KEY" ] && echo YES || echo NO)"
+          import re
+          title = re.search(r'<title>(.*?)</title>', body_start, re.I)
+          scripts = re.findall(r'<script[^>]+src=["\']([^"\']+)["\']', body_start, re.I)
+
+          result = "HEADERS=" + str(found) + " TITLE=" + (title.group(1) if title else "NONE") + " SCRIPTS=" + str(scripts[:3])
+          print(f"::notice title=HTTPResult::{result[:700]}")
+          print(f"::notice title=AllHeaderKeys::{list(headers_dict.keys())}"[:700])
+          PYEOF2
+
+      - name: Verificar markfield-web.pages.dev
+        run: |
+          python3 - << 'PYEOF'
+          import urllib.request, ssl, re
+
+          ctx = ssl.create_default_context()
+          for url in ["https://markfield-web.pages.dev/", "https://markfield.com.br/"]:
+              try:
+                  req = urllib.request.Request(url, headers={"User-Agent": "curl/7.88.1"})
+                  with urllib.request.urlopen(req, context=ctx, timeout=10) as r:
+                      headers = dict(r.headers)
+                      body = r.read(800).decode('utf-8', errors='replace')
+                      title = re.search(r'<title>(.*?)</title>', body, re.I)
+                      server = headers.get('server', headers.get('Server', 'NONE'))
+                      cf_ray = headers.get('cf-ray', 'NO_CF_RAY')
+                      via = headers.get('via', headers.get('Via', 'NONE'))
+                      print(f"::notice title=URL_{url.split('/')[2]}::status={r.status} server={server} cf-ray={cf_ray} via={via} title={title.group(1) if title else 'NONE'}")
+              except Exception as e:
+                  print(f"::notice title=URL_{url.split('/')[2]}::ERROR={e}")
+          PYEOF
+
+      - name: Verificar se NS1 API key existe
+        run: |
+          if [ -n "$NS1_API_KEY" ]; then
+            echo "::notice title=NS1Key::EXISTS - tentando via NS1 API"
+            # Verificar records via NS1 API
+            NS1_RESULT=$(curl -s -H "X-NSONE-Key: $NS1_API_KEY" \
+              "https://api.nsone.net/v1/zones/markfield.com.br" 2>&1 | head -c 500)
+            echo "NS1 response: $NS1_RESULT"
+            echo "::notice title=NS1API::$(echo "$NS1_RESULT" | tr '\n' ' ' | head -c 400)"
+          else
+            echo "::notice title=NS1Key::NOT_FOUND nos secrets"
+          fi
         env:
           NS1_API_KEY: ${{ secrets.NS1_API_KEY }}
