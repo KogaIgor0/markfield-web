@@ -10,99 +10,78 @@ jobs:
       CF_TOKEN: ${{ secrets.CF_API_TOKEN }}
       CF_ACCOUNT: ${{ secrets.CF_ACCOUNT_ID }}
     steps:
-      - name: Listar todos Workers e seus domínios
+      - name: Listar TODOS os custom domains de Workers na conta
         run: |
-          echo "=== Todos os Workers da conta ==="
-          WORKERS=$(curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/scripts" \
-            -H "Authorization: Bearer $CF_TOKEN")
-          NAMES=$(echo "$WORKERS" | python3 -c "
+          echo "=== Custom domains de Workers (account level) ==="
+          curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/domains" \
+            -H "Authorization: Bearer $CF_TOKEN" | python3 -c "
           import sys,json
           d=json.load(sys.stdin)
-          scripts=d.get('result',[])
-          print(f'Total workers: {len(scripts)}')
-          for s in scripts:
-              print(s.get('id','?'))
-          ")
-          echo "$NAMES"
-
-          echo ""
-          echo "=== Domínios de cada Worker ==="
-          for WORKER in $(echo "$WORKERS" | python3 -c "import sys,json; [print(s['id']) for s in json.load(sys.stdin).get('result',[])]"); do
-            DOMS=$(curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/services/$WORKER/domains" \
-              -H "Authorization: Bearer $CF_TOKEN")
-            HOSTNAMES=$(echo "$DOMS" | python3 -c "
-          import sys,json
-          d=json.load(sys.stdin)
-          r=d.get('result',[])
-          if isinstance(r,list) and r:
-              for item in r:
-                  h=item.get('hostname','?') if isinstance(item,dict) else str(item)
-                  print(f'  {h}')
-            ")
-            if [ -n "$HOSTNAMES" ]; then
-              echo "Worker: $WORKER"
-              echo "$HOSTNAMES"
-            fi
-          done
-
-      - name: Verificar rotas de zone para markfield.com.br
-        run: |
-          echo "=== Zones da conta ==="
-          ZONES=$(curl -s "https://api.cloudflare.com/client/v4/zones" \
-            -H "Authorization: Bearer $CF_TOKEN")
-          echo "$ZONES" | python3 -c "
-          import sys,json
-          d=json.load(sys.stdin)
-          for z in d.get('result',[]):
-              print(f'Zone: {z[\"name\"]}  ID: {z[\"id\"]}')
+          print('Success:', d.get('success'))
+          print('Errors:', d.get('errors'))
+          result=d.get('result',[])
+          print(f'Total domains: {len(result) if isinstance(result,list) else result}')
+          if isinstance(result,list):
+              for r in result:
+                  print(f'  hostname={r.get(\"hostname\")} service={r.get(\"service\")} id={r.get(\"id\")}')
           "
 
-          echo ""
-          echo "=== Rotas Workers por zone ==="
-          for ZONE_ID in $(curl -s "https://api.cloudflare.com/client/v4/zones" \
-            -H "Authorization: Bearer $CF_TOKEN" | \
-            python3 -c "import sys,json; [print(z['id']) for z in json.load(sys.stdin).get('result',[])]"); do
-
-            ROUTES=$(curl -s "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/workers/routes" \
-              -H "Authorization: Bearer $CF_TOKEN")
-            RLIST=$(echo "$ROUTES" | python3 -c "
-          import sys,json
-          r=json.load(sys.stdin).get('result',[])
-          for route in r:
-              print(f'  Route: {route.get(\"pattern\")} -> {route.get(\"script\",\"(none)\")}')
-            ")
-            if [ -n "$RLIST" ]; then
-              echo "Zone $ZONE_ID:"
-              echo "$RLIST"
-            fi
-          done
-
-      - name: Redirecionar markfield.com.br para markfield-site Worker
+      - name: Remover markfield.com.br de qualquer Worker e recolocar no markfield-site
         run: |
-          echo "=== Configurando rota para markfield-site ==="
+          echo "=== Buscando domain ID de markfield.com.br ==="
+          DOMAINS=$(curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/domains" \
+            -H "Authorization: Bearer $CF_TOKEN")
+
+          DOMAIN_ID=$(echo "$DOMAINS" | python3 -c "
+          import sys,json
+          d=json.load(sys.stdin)
+          for r in d.get('result',[]):
+              if r.get('hostname') == 'markfield.com.br':
+                  print(r.get('id',''))
+                  import sys; sys.exit(0)
+          print('')
+          ")
+          CURRENT_SERVICE=$(echo "$DOMAINS" | python3 -c "
+          import sys,json
+          d=json.load(sys.stdin)
+          for r in d.get('result',[]):
+              if r.get('hostname') == 'markfield.com.br':
+                  print(r.get('service','?'))
+                  import sys; sys.exit(0)
+          print('nenhum')
+          ")
+          echo "Domain ID: $DOMAIN_ID"
+          echo "Serviço atual: $CURRENT_SERVICE"
+
+          if [ -n "$DOMAIN_ID" ] && [ "$CURRENT_SERVICE" != "markfield-site" ]; then
+            echo "Removendo de $CURRENT_SERVICE..."
+            curl -s -X DELETE \
+              "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/domains/$DOMAIN_ID" \
+              -H "Authorization: Bearer $CF_TOKEN" | python3 -c "import sys,json; d=json.load(sys.stdin); print('Delete OK:', d.get('success'))"
+          fi
+
+          echo ""
+          echo "=== Obtendo zone ID ==="
           ZONE_ID=$(curl -s "https://api.cloudflare.com/client/v4/zones?name=markfield.com.br" \
             -H "Authorization: Bearer $CF_TOKEN" | \
             python3 -c "import sys,json; z=json.load(sys.stdin).get('result',[]); print(z[0]['id'] if z else '')")
           echo "Zone ID: $ZONE_ID"
 
-          if [ -n "$ZONE_ID" ]; then
-            echo "Verificando rotas existentes..."
-            EXISTING=$(curl -s "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/workers/routes" \
-              -H "Authorization: Bearer $CF_TOKEN")
-            echo "$EXISTING" | python3 -c "
+          echo ""
+          echo "=== Adicionando markfield.com.br ao markfield-site Worker ==="
+          curl -s -X PUT \
+            "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/domains" \
+            -H "Authorization: Bearer $CF_TOKEN" \
+            -H "Content-Type: application/json" \
+            -d "{\"hostname\":\"markfield.com.br\",\"zone_id\":\"$ZONE_ID\",\"service\":\"markfield-site\",\"environment\":\"production\"}" | \
+            python3 -c "
           import sys,json
-          r=json.load(sys.stdin).get('result',[])
-          for route in r:
-              print(f'  ID={route.get(\"id\")} Pattern={route.get(\"pattern\")} Script={route.get(\"script\",\"none\")}')
-            "
-
-            echo ""
-            echo "Atualizando rota markfield.com.br/* -> markfield-site..."
-            # Criar ou atualizar rota
-            curl -s -X POST \
-              "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/workers/routes" \
-              -H "Authorization: Bearer $CF_TOKEN" \
-              -H "Content-Type: application/json" \
-              -d "{\"pattern\":\"markfield.com.br/*\",\"script\":\"markfield-site\"}" | \
-              python3 -c "import sys,json; d=json.load(sys.stdin); print('OK:', d.get('success')); [print('Erro:', e) for e in d.get('errors',[])]"
-          fi
+          d=json.load(sys.stdin)
+          print('OK:', d.get('success'))
+          r=d.get('result',{})
+          if isinstance(r,dict):
+              print('hostname:', r.get('hostname'))
+              print('service:', r.get('service'))
+          for e in d.get('errors',[]):
+              print('Erro:', e)
+          "
