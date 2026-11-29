@@ -10,59 +10,50 @@ jobs:
       CF_TOKEN: ${{ secrets.CF_API_TOKEN }}
       CF_ACCOUNT: ${{ secrets.CF_ACCOUNT_ID }}
     steps:
-      - name: Verificar Pages project markfield-web em detalhe
+      - name: Verificar servidor HTTP de markfield.com.br
         run: |
-          # CF_ACCOUNT = 98d8a262... que contem o Pages project markfield-web
+          echo "=== IPs do markfield.com.br ==="
+          dig markfield.com.br A +short 2>&1
+          IPS=$(dig markfield.com.br A +short 2>&1 | tr '\n' ',')
+          echo "::notice title=IPs::$IPS"
 
-          # Detalhe do projeto
-          PROJ=$(curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/pages/projects/markfield-web" -H "Authorization: Bearer $CF_TOKEN")
-          PROJ_INFO=$(echo "$PROJ" | python3 -c "import sys,json; d=json.load(sys.stdin); r=d.get('result',{}); print('success='+str(d.get('success'))+' name='+str(r.get('name'))+' subdomain='+str(r.get('subdomain'))+' domains='+str(r.get('domains'))+' canonical_deployment='+str(r.get('canonical_deployment',{}).get('url','?') if r.get('canonical_deployment') else 'None'))" 2>&1 || echo "ERR")
-          echo "::notice title=ProjDetail::$PROJ_INFO"
+          echo "=== Headers HTTP ==="
+          HEADERS=$(curl -sI --max-time 15 "https://markfield.com.br/" 2>&1 | head -40)
+          echo "$HEADERS"
+          HINFO=$(echo "$HEADERS" | tr '\n' '|' | head -c 600)
+          echo "::notice title=Headers::$HINFO"
 
-          # Domains do projeto via endpoint dedicado
-          PD=$(curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/pages/projects/markfield-web/domains" -H "Authorization: Bearer $CF_TOKEN")
-          PD_INFO=$(echo "$PD" | python3 -c "import sys,json; d=json.load(sys.stdin); print('success='+str(d.get('success'))+' errors='+str(d.get('errors'))+' domains='+str([x.get('name') for x in d.get('result',[])]))" 2>&1 || echo "ERR")
-          echo "::notice title=ProjDomains::$PD_INFO"
+          echo "=== Certificado TLS ==="
+          CERT=$(echo | openssl s_client -servername markfield.com.br -connect markfield.com.br:443 2>&1 | grep -E "issuer|subject|CN=" | head -10)
+          echo "$CERT"
+          echo "::notice title=Cert::$(echo "$CERT" | tr '\n' '|')"
 
-          # Verificar zona markfield.com.br (sem filtro de account)
-          ZONES=$(curl -s "https://api.cloudflare.com/client/v4/zones?name=markfield.com.br" -H "Authorization: Bearer $CF_TOKEN")
-          ZONE_INFO=$(echo "$ZONES" | python3 -c "import sys,json; d=json.load(sys.stdin); print('success='+str(d.get('success'))+' errors='+str(d.get('errors'))+' zones='+str([(z.get('name'),z.get('id'),z.get('account',{}).get('id')) for z in d.get('result',[])]))" 2>&1 || echo "ERR")
-          echo "::notice title=ZoneMarkfield::$ZONE_INFO"
+          echo "=== Primeiros bytes do body ==="
+          BODY=$(curl -s --max-time 15 "https://markfield.com.br/" 2>&1 | head -c 1000)
+          echo "$BODY"
+          TITLE=$(echo "$BODY" | python3 -c "import sys,re; c=sys.stdin.read(); t=re.search(r'<title>(.*?)</title>',c,re.I); print('title='+t.group(1) if t else 'NO_TITLE')" 2>&1 || echo "PARSE_ERR")
+          echo "::notice title=PageTitle::$TITLE"
 
-          # Verificar TODAS as zonas acessiveis
-          ALL_ZONES=$(curl -s "https://api.cloudflare.com/client/v4/zones" -H "Authorization: Bearer $CF_TOKEN")
-          ALL_ZONES_INFO=$(echo "$ALL_ZONES" | python3 -c "import sys,json; d=json.load(sys.stdin); print('count='+str(len(d.get('result',[])))+'|'+','.join([z.get('name','?') for z in d.get('result',[])]))" 2>&1 || echo "ERR")
-          echo "::notice title=AllZones::$ALL_ZONES_INFO"
+          SCRIPTS=$(echo "$BODY" | python3 -c "import sys,re; c=sys.stdin.read(); srcs=[m.group(1) for m in re.finditer(r'<script[^>]+src=[\"\'](.*?)[\"\'']',c,re.I)]; print('scripts='+str(srcs[:5]))" 2>&1 || echo "ERR")
+          echo "::notice title=Scripts::$SCRIPTS"
 
-          echo "Diagnostico completo"
-
-      - name: Remover markfield.com.br do Pages project
+      - name: Verificar se markfield-web Pages existe em alguma conta
         run: |
-          # Tentar remover o custom domain markfield.com.br do projeto markfield-web
-          DEL=$(curl -s -X DELETE \
-            "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/pages/projects/markfield-web/domains/markfield.com.br" \
-            -H "Authorization: Bearer $CF_TOKEN")
-          DEL_INFO=$(echo "$DEL" | python3 -c "import sys,json; d=json.load(sys.stdin); print('success='+str(d.get('success'))+' errors='+str(d.get('errors'))+' result='+str(d.get('result'))[:200])" 2>&1 || echo "ERR")
-          echo "::notice title=DeleteMarkfield::$DEL_INFO"
+          # Verificar TODAS as contas acessiveis com esse token
+          ACCS=$(curl -s "https://api.cloudflare.com/client/v4/accounts" -H "Authorization: Bearer $CF_TOKEN")
+          echo "$ACCS" | python3 -c "import sys,json; d=json.load(sys.stdin); [print('Account:', a.get('name'), a.get('id')) for a in d.get('result',[])]" 2>&1
 
-          # Tambem tentar www.markfield.com.br
-          DEL2=$(curl -s -X DELETE \
-            "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/pages/projects/markfield-web/domains/www.markfield.com.br" \
-            -H "Authorization: Bearer $CF_TOKEN")
-          DEL2_INFO=$(echo "$DEL2" | python3 -c "import sys,json; d=json.load(sys.stdin); print('success='+str(d.get('success'))+' errors='+str(d.get('errors')))" 2>&1 || echo "ERR")
-          echo "::notice title=DeleteWWW::$DEL2_INFO"
+          # Para cada account, verificar Pages projects
+          for ACC_ID in $(echo "$ACCS" | python3 -c "import sys,json; d=json.load(sys.stdin); [print(a.get('id')) for a in d.get('result',[])]" 2>&1); do
+            PAGES=$(curl -s "https://api.cloudflare.com/client/v4/accounts/$ACC_ID/pages/projects" -H "Authorization: Bearer $CF_TOKEN")
+            COUNT=$(echo "$PAGES" | python3 -c "import sys,json; d=json.load(sys.stdin); print(len(d.get('result',[])))" 2>&1 || echo "0")
+            if [ "$COUNT" != "0" ]; then
+              INFO=$(echo "$PAGES" | python3 -c "import sys,json; d=json.load(sys.stdin); [print('Project:', r.get('name'), 'sub:', r.get('subdomain')) for r in d.get('result',[])]" 2>&1)
+              echo "::notice title=Pages_${ACC_ID}::$INFO"
+            fi
+          done
 
-          echo "Remocao tentada"
-
-      - name: Verificar DNS via nslookup
-        run: |
-          echo "=== nslookup markfield.com.br ==="
-          nslookup markfield.com.br 2>&1 | head -20
-          echo "::notice title=NSLookup::$(nslookup markfield.com.br 2>&1 | tr '\n' '|' | head -c 400)"
-
-          echo "=== dig markfield.com.br ==="
-          dig markfield.com.br A +short 2>&1 | head -10
-          echo "=== dig CNAME ==="
-          dig markfield.com.br CNAME +short 2>&1 | head -5
-          DIG_RESULT=$(dig markfield.com.br A CNAME +short 2>&1 | tr '\n' '|')
-          echo "::notice title=DigResult::$DIG_RESULT"
+          # Verificar com secret CF_ACCOUNT
+          PAGES2=$(curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/pages/projects" -H "Authorization: Bearer $CF_TOKEN")
+          P2_INFO=$(echo "$PAGES2" | python3 -c "import sys,json; d=json.load(sys.stdin); print('account='+str('$CF_ACCOUNT')[:8]+'... count='+str(len(d.get('result',[])))+'|'+','.join([r.get('name','?') for r in d.get('result',[])]))" 2>&1 || echo "ERR")
+          echo "::notice title=PagesCFACCOUNT::$P2_INFO"
