@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { Feature, FeatureCollection, Geometry, Point } from "geojson";
@@ -356,6 +356,8 @@ export function MapCanvas(props: MapCanvasProps) {
   } = props;
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
+  /** Toast de diagnóstico após captura PMTiles — mostra bbox + contagem de elementos. */
+  const [capturaInfo, setCapturaInfo] = useState<string | null>(null);
   const fcRef = useRef<FeatureCollection<Point> | null>(null);
   const dragRef = useRef<string | null>(null);
   const marcadoresRef = useRef<maplibregl.Marker[]>([]);
@@ -1854,10 +1856,14 @@ export function MapCanvas(props: MapCanvasProps) {
           const callback = propsRef.current.onAreaBdgdCapturada;
           if (!callback) return;
 
+          // Prioridade do bbox armazenado:
+          //   1. bbox já gravado no projeto (re-captura de área existente)
+          //   2. bboxParaCaptura (retângulo desenhado pelo usuário nesta sessão)
+          //   3. map.getBounds() como último recurso (fluxo sem bbox definido)
           const existingBbox = propsRef.current.areaBdgd?.bbox;
           const bounds = map.getBounds();
           const area: AreaBdgd = {
-            bbox: existingBbox ?? {
+            bbox: existingBbox ?? bboxParaCaptura ?? {
               norte: bounds.getNorth(), sul: bounds.getSouth(),
               leste: bounds.getEast(), oeste: bounds.getWest(),
             },
@@ -1866,6 +1872,17 @@ export function MapCanvas(props: MapCanvasProps) {
             trafos: trafosCapturados,
           };
           callback(area);
+
+          // Toast de diagnóstico — mostra bbox usado e contagem de elementos capturados.
+          // Ajuda a confirmar se o retângulo desenhado cobre a área esperada.
+          {
+            const [w, s, e, n] = bbox;
+            const toastMsg =
+              `✅ ${postesBdgd.length} postes · ${segmentosMT.length} seg. MT` +
+              `  |  Área: ${w.toFixed(4)}° → ${e.toFixed(4)}°  /  ${s.toFixed(4)}° → ${n.toFixed(4)}°`;
+            setCapturaInfo(toastMsg);
+            setTimeout(() => setCapturaInfo(null), 10_000);
+          }
           return; // captura direta concluída — não precisa de fazerCaptura()
         }
 
@@ -2101,7 +2118,33 @@ export function MapCanvas(props: MapCanvasProps) {
     if (prontoRef.current) run(); else map.once("load", run);
   }, [bboxNorte, bboxSul, bboxLeste, bboxOeste]);
 
-  return <div ref={containerRef} className="map-canvas" />;
+  return (
+    <>
+      <div ref={containerRef} className="map-canvas" />
+      {capturaInfo && (
+        <div
+          style={{
+            position: "fixed",
+            bottom: 72,
+            left: "50%",
+            transform: "translateX(-50%)",
+            background: "rgba(15,23,42,0.88)",
+            color: "#f1f5f9",
+            padding: "8px 18px",
+            borderRadius: 8,
+            fontSize: 12,
+            fontFamily: "monospace",
+            whiteSpace: "nowrap",
+            zIndex: 9999,
+            pointerEvents: "none",
+            boxShadow: "0 2px 12px rgba(0,0,0,0.4)",
+          }}
+        >
+          {capturaInfo}
+        </div>
+      )}
+    </>
+  );
 }
 
 function aplicarSelecao(map: maplibregl.Map, id: string | null) {
