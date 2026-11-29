@@ -10,42 +10,28 @@ jobs:
       CF_TOKEN: ${{ secrets.CF_API_TOKEN }}
       CF_ACCOUNT: ${{ secrets.CF_ACCOUNT_ID }}
     steps:
-      - name: Diagnostico CF via annotations
+      - name: Diagnostico CF
         run: |
-          # Pages projects
           PAGES=$(curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/pages/projects" -H "Authorization: Bearer $CF_TOKEN")
-          PAGES_INFO=$(echo "$PAGES" | python3 -c "
-import sys,json
-d=json.load(sys.stdin)
-result=d.get('result',[])
-lines=[]
-lines.append('Pages projects: ' + str(len(result)))
-for r in result:
-    lines.append(r.get('name','?') + ' domains=' + str(r.get('domains')) + ' sub=' + str(r.get('subdomain')))
-print('|'.join(lines))
-" 2>&1 || echo "PAGES_ERR")
+          PAGES_INFO=$(echo "$PAGES" | python3 -c "import sys,json; d=json.load(sys.stdin); r=d.get('result',[]); print(str(len(r))+'|'+'|'.join([x.get('name','?')+' domains='+str(x.get('domains'))+' sub='+str(x.get('subdomain')) for x in r]))" 2>&1 || echo "PAGES_ERR")
           echo "::notice title=Pages::$PAGES_INFO"
 
-          # Workers domains
           WD=$(curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/domains" -H "Authorization: Bearer $CF_TOKEN")
-          WD_INFO=$(echo "$WD" | python3 -c "
-import sys,json
-d=json.load(sys.stdin)
-result=d.get('result',[])
-lines=[r.get('hostname','?') + '->' + r.get('service','?') for r in result]
-print('|'.join(lines) if lines else 'EMPTY')
-" 2>&1 || echo "WD_ERR")
+          WD_INFO=$(echo "$WD" | python3 -c "import sys,json; d=json.load(sys.stdin); r=d.get('result',[]); print('|'.join([x.get('hostname','?')+'->'+x.get('service','?') for x in r]) or 'EMPTY')" 2>&1 || echo "WD_ERR")
           echo "::notice title=WorkerDomains::$WD_INFO"
 
-          # Pages domains endpoint
+          ZONE_ID=$(curl -s "https://api.cloudflare.com/client/v4/zones?name=markfield.com.br" -H "Authorization: Bearer $CF_TOKEN" | python3 -c "import sys,json; z=json.load(sys.stdin).get('result',[]); print(z[0]['id'] if z else 'VAZIO')" 2>/dev/null || echo "ZONE_ERR")
+          echo "::notice title=ZoneID::$ZONE_ID"
+
+          DNS=$(curl -s "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/dns_records?name=markfield.com.br" -H "Authorization: Bearer $CF_TOKEN" | python3 -c "import sys,json; d=json.load(sys.stdin); print('ok='+str(d.get('success'))+'|'+'|'.join([r.get('type','?')+'->'+r.get('content','?')+'prox='+str(r.get('proxied')) for r in d.get('result',[])]))" 2>&1 || echo "DNS_ERR")
+          echo "::notice title=DNS::$DNS"
+
           NAMES=$(echo "$PAGES" | python3 -c "import sys,json; d=json.load(sys.stdin); print(','.join([r.get('name','') for r in d.get('result',[])]))" 2>/dev/null || echo "")
           echo "::notice title=PageNames::$NAMES"
 
-          # Para cada Pages project, listar domains
           for PROJECT in $(echo $NAMES | tr ',' ' '); do
-            PD=$(curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/pages/projects/$PROJECT/domains" -H "Authorization: Bearer $CF_TOKEN")
-            PD_INFO=$(echo "$PD" | python3 -c "import sys,json; d=json.load(sys.stdin); print(str(d.get('result',[])))[:200]" 2>&1 || echo "ERR")
-            echo "::notice title=PageDomains_${PROJECT}::$PD_INFO"
+            PD=$(curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/pages/projects/$PROJECT/domains" -H "Authorization: Bearer $CF_TOKEN" | python3 -c "import sys,json; d=json.load(sys.stdin); print(str(d.get('result',[]))[:300])" 2>&1 || echo "ERR")
+            echo "::notice title=PDomains_${PROJECT}::$PD"
           done
 
           echo "Diagnostico completo"
