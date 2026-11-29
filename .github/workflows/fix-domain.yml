@@ -10,40 +10,27 @@ jobs:
       CF_TOKEN: ${{ secrets.CF_API_TOKEN }}
       CF_ACCOUNT: ${{ secrets.CF_ACCOUNT_ID }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Diagnostico CF (sem set -e)
+      - name: Diagnostico CF
         run: |
-          echo "CF_ACCOUNT=$CF_ACCOUNT" > cf-diag.txt
+          {
+            echo "## Zone API"
+            ZONE_RESP=$(curl -s "https://api.cloudflare.com/client/v4/zones?name=markfield.com.br" -H "Authorization: Bearer $CF_TOKEN")
+            ZONE_ID=$(echo "$ZONE_RESP" | python3 -c "import sys,json; z=json.load(sys.stdin).get('result',[]); print(z[0]['id'] if z else 'VAZIO')" 2>&1)
+            echo "Zone ID: $ZONE_ID"
 
-          echo "" >> cf-diag.txt
-          echo "=== ZONES ===" >> cf-diag.txt
-          ZONE_RESP=$(curl -s "https://api.cloudflare.com/client/v4/zones?name=markfield.com.br" -H "Authorization: Bearer $CF_TOKEN" 2>&1)
-          echo "$ZONE_RESP" >> cf-diag.txt
-          ZONE_ID=$(echo "$ZONE_RESP" | python3 -c "import sys,json; z=json.load(sys.stdin).get('result',[]); print(z[0]['id'] if z else 'VAZIO')" 2>&1 || echo "PARSE_ERRO")
-          echo "Zone ID: $ZONE_ID" >> cf-diag.txt
+            echo "## Pages Projects"
+            curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/pages/projects" -H "Authorization: Bearer $CF_TOKEN" | python3 -c "import sys,json; d=json.load(sys.stdin); [print(f'- **{r.get(\"name\")}**: domains={r.get(\"domains\")} subdomain={r.get(\"subdomain\")}') for r in d.get('result',[])]"
 
-          echo "" >> cf-diag.txt
-          echo "=== PAGES PROJECTS ===" >> cf-diag.txt
-          curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/pages/projects" -H "Authorization: Bearer $CF_TOKEN" 2>&1 >> cf-diag.txt
+            echo "## Workers Domains"
+            curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/domains" -H "Authorization: Bearer $CF_TOKEN" | python3 -c "import sys,json; d=json.load(sys.stdin); [print(f'- {r.get(\"hostname\")} -> {r.get(\"service\")}') for r in d.get('result',[])]"
 
-          echo "" >> cf-diag.txt
-          echo "=== WORKERS DOMAINS ===" >> cf-diag.txt
-          curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/domains" -H "Authorization: Bearer $CF_TOKEN" 2>&1 >> cf-diag.txt
+            echo "## DNS Records"
+            curl -s "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/dns_records?name=markfield.com.br" -H "Authorization: Bearer $CF_TOKEN" | python3 -c "import sys,json; d=json.load(sys.stdin); print('success:', d.get('success'), 'errors:', d.get('errors')); [print(f'- {r.get(\"type\")} {r.get(\"name\")} -> {r.get(\"content\")} proxied={r.get(\"proxied\")}') for r in d.get('result',[])]"
 
-          echo "" >> cf-diag.txt
-          echo "=== DNS RECORDS ===" >> cf-diag.txt
-          curl -s "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/dns_records?name=markfield.com.br" -H "Authorization: Bearer $CF_TOKEN" 2>&1 >> cf-diag.txt
-
-          cat cf-diag.txt
-
-      - name: Commit e push do diagnostico
-        if: always()
-        run: |
-          git config user.email "actions@github.com"
-          git config user.name "GitHub Actions"
-          git add cf-diag.txt
-          git diff --staged --quiet || git commit -m "diag: resultado diagnostico CF [skip ci]"
-          git push 2>&1 || true
+            echo "## Pages Domains por Projeto"
+            NAMES=$(curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/pages/projects" -H "Authorization: Bearer $CF_TOKEN" | python3 -c "import sys,json; d=json.load(sys.stdin); [print(r.get('name','')) for r in d.get('result',[])]")
+            for PROJECT in $NAMES; do
+              echo "### $PROJECT"
+              curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/pages/projects/$PROJECT/domains" -H "Authorization: Bearer $CF_TOKEN" | python3 -c "import sys,json; d=json.load(sys.stdin); print('success:', d.get('success')); [print(f'- {r}') for r in d.get('result',[])]"
+            done
+          } | tee -a "$GITHUB_STEP_SUMMARY"
