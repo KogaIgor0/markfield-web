@@ -8,6 +8,7 @@ import { importarKml, importarMkf, importarPacote, type RelatorioImport } from "
 import { parseKmlRede } from "./io/kmlRede";
 import { mesclarProjetos, type RelatorioMerge } from "./domain/merge";
 import { azimuteEntre, direcoesDePonto, ehErro, estenderPonto, inserirNoVao } from "./domain/inserir";
+import { normalizarAzimute } from "./domain/esforco";
 import { PainelInserir, type EspecInsercao } from "./ui/PainelInserir";
 import { baixar, exportarMkf, nomeArquivoMkf } from "./io/exportar";
 import { gerarDxfCadastro } from "./io/dxf";
@@ -228,11 +229,27 @@ export function App() {
   );
   const refInserir = projeto && inserirRefId ? acharPonto(projeto, inserirRefId) : undefined;
 
-  // Guia visual de inserção: posição do ref + azimute do vizinho fonte.
+  // Guia visual de inserção: posição do ref + azimute de referência para deflexão.
+  // Prioridade: (1) vizinho fonte, (2) oposto do vizinho carga, (3) único vizinho lateral.
+  // Sem referência → azimuteFonte undefined → label mostra azimute absoluto.
   const inserirGuiaRef = useMemo(() => {
     if (modo !== "inserir" || !refInserir) return null;
-    const azimuteFonte = direcoesInserir?.vizinhos.find((v) => v.sentido === "fonte")?.azimuteGraus;
-    return { lngLat: [refInserir.wgs84.lng, refInserir.wgs84.lat] as [number, number], azimuteFonte };
+    const vizinhos = direcoesInserir?.vizinhos ?? [];
+    const fonteV = vizinhos.find((v) => v.sentido === "fonte");
+    if (fonteV) {
+      return { lngLat: [refInserir.wgs84.lng, refInserir.wgs84.lat] as [number, number], azimuteFonte: fonteV.azimuteGraus };
+    }
+    // Ponto de saída (sem fonte): usa o vizinho de carga como direção da rede.
+    // azimuteFonte = oposto do carga → alinhamento (fonte+180) = direção do carga = reta da rede.
+    const cargaV = vizinhos.find((v) => v.sentido === "carga");
+    if (cargaV) {
+      return { lngLat: [refInserir.wgs84.lng, refInserir.wgs84.lat] as [number, number], azimuteFonte: normalizarAzimute(cargaV.azimuteGraus + 180) };
+    }
+    // Único vizinho sem sentido definido (ordem desconhecida).
+    if (vizinhos.length === 1) {
+      return { lngLat: [refInserir.wgs84.lng, refInserir.wgs84.lat] as [number, number], azimuteFonte: vizinhos[0].azimuteGraus };
+    }
+    return { lngLat: [refInserir.wgs84.lng, refInserir.wgs84.lat] as [number, number], azimuteFonte: undefined };
   }, [modo, refInserir, direcoesInserir]);
 
   // Estruturas (B3): código por poste — rede compacta (CE) ou nua (N).
