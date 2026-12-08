@@ -436,6 +436,15 @@ export function MapCanvas(props: MapCanvasProps) {
     const emModoLigar = () => propsRef.current.modo === "ligar";
     const emModoInserir = () => propsRef.current.modo === "inserir";
 
+    // Label HTML do guia elástico (HTML Marker, sem dependência de glyphs/fontes MapLibre).
+    const guiaLblEl = document.createElement("div");
+    guiaLblEl.style.cssText =
+      "background:rgba(0,0,0,.78);color:#22d3ee;font:bold 12px/1.5 monospace;" +
+      "padding:2px 7px;border-radius:4px;pointer-events:none;white-space:nowrap;display:none";
+    let guiaLblAdded = false;
+    const guiaLblMarker = new maplibregl.Marker({ element: guiaLblEl, anchor: "left", offset: [8, 0] })
+      .setLngLat([0, 0]);
+
     const coordDoPonto = (id: string): [number, number] | null => {
       const p = propsRef.current.projeto?.pontos.find((x) => x.id === id);
       return p ? [p.wgs84.lng, p.wgs84.lat] : null;
@@ -515,14 +524,13 @@ export function MapCanvas(props: MapCanvasProps) {
         src.setData({ type: "FeatureCollection", features: [] });
       }
 
-      // Guia visual de inserção: linha tracejada + label distância/ângulo.
+      // Guia visual de inserção: linha tracejada + label distância/ângulo (HTML marker).
       const srcL = map.getSource(SRC.guiaLinha) as maplibregl.GeoJSONSource | undefined;
-      const srcP = map.getSource(SRC.guiaLabel) as maplibregl.GeoJSONSource | undefined;
-      if (!srcL || !srcP) return;
+      if (!srcL) return;
       const guiaRef = emModoInserir() ? propsRef.current.inserirGuiaRef : null;
       if (!guiaRef) {
         srcL.setData({ type: "FeatureCollection", features: [] });
-        srcP.setData({ type: "FeatureCollection", features: [] });
+        guiaLblEl.style.display = "none";
         return;
       }
       const refPos: LatLng = { lng: guiaRef.lngLat[0], lat: guiaRef.lngLat[1] };
@@ -545,11 +553,11 @@ export function MapCanvas(props: MapCanvasProps) {
         geometry: { type: "LineString", coordinates: [guiaRef.lngLat, [e.lngLat.lng, e.lngLat.lat]] },
         properties: {},
       });
-      srcP.setData({
-        type: "Feature",
-        geometry: { type: "Point", coordinates: [midLng, midLat] },
-        properties: { texto: `${dist.toFixed(0)} m · ${angStr}` },
-      });
+      // Atualiza label HTML (evita symbol layer que requer glyphs MapLibre).
+      guiaLblEl.textContent = `${dist.toFixed(0)} m · ${angStr}`;
+      guiaLblEl.style.display = "block";
+      guiaLblMarker.setLngLat([midLng, midLat]);
+      if (!guiaLblAdded) { guiaLblMarker.addTo(map); guiaLblAdded = true; }
     });
 
     // Selecionar um trecho (só no modo selecionar).
@@ -772,6 +780,7 @@ export function MapCanvas(props: MapCanvasProps) {
     });
 
     return () => {
+      guiaLblMarker.remove();
       map.remove();
       mapRef.current = null;
       prontoRef.current = false;
@@ -2301,25 +2310,8 @@ function desenharProjeto(
     source: SRC.guiaLinha,
     paint: { "line-color": "#22d3ee", "line-width": 2, "line-dasharray": [5, 3] },
   });
-  // Label do guia: distância (m) e ângulo (°D/°E) no ponto médio da linha.
-  map.addLayer({
-    id: LYR.guiaLabel,
-    type: "symbol",
-    source: SRC.guiaLabel,
-    layout: {
-      "text-field": ["get", "texto"],
-      "text-size": 13,
-      "text-anchor": "left",
-      "text-offset": [0.8, 0],
-      "text-allow-overlap": true,
-      "text-ignore-placement": true,
-    },
-    paint: {
-      "text-color": "#22d3ee",
-      "text-halo-color": "rgba(0,0,0,0.8)",
-      "text-halo-width": 1.5,
-    },
-  });
+  // Label do guia é renderizado via HTML Marker (guiaLblMarker) — sem layer MapLibre
+  // para evitar dependência de glyphs não configurados no ESTILO_BASE.
 
   // Anel de seleção (abaixo dos pontos; segue o ponto no arraste, mesma fonte).
   map.addLayer({
