@@ -5,6 +5,8 @@ import type { Feature, FeatureCollection, Geometry, Point } from "geojson";
 import type { AreaBdgd, LatLng, PosteBdgd, Projeto, SegmentoMT, TipoPonto, TrafoExistente } from "../domain/model";
 import { fotosGeoJson, linhasGeoJson, pontosGeoJson } from "./geojson";
 import { BASE_MAPA, ESRI_MAXZOOM, MAPTILER_KEY } from "../config";
+import { azimuteEntre, distanciaM } from "../domain/inserir";
+import { normalizarAzimute } from "../domain/esforco";
 import {
   inicializarCamadasBdgd,
   aplicarVisibilidadeBdgd,
@@ -131,6 +133,8 @@ const SRC = {
   preview: "mkf-preview",
   medicao: "mkf-medicao",
   estaiSim: "mkf-estai-simbolo",
+  guiaLinha: "mkf-guia-linha",
+  guiaLabel: "mkf-guia-label",
 } as const;
 const LYR = {
   linhas: "mkf-linhas",
@@ -149,6 +153,8 @@ const LYR = {
   estaiAncora: "mkf-estai-ancora",
   medicaoLinha: "mkf-medicao-linha",
   medicaoPts: "mkf-medicao-pts",
+  guiaLinha: "mkf-guia-linha",
+  guiaLabel: "mkf-guia-label",
 } as const;
 
 function esc(s: unknown): string {
@@ -290,6 +296,13 @@ interface MapCanvasProps {
   modoMoverElementoExistente?: boolean;
   /** Chamado com a nova posição escolhida no modo mover elemento existente. */
   onMoverElementoExistente?: (wgs84: LatLng) => void;
+  /**
+   * Guia visual de inserção: posição do poste de referência + azimute do vizinho fonte.
+   * Ativo quando o modo é "inserir" e um poste de referência foi selecionado.
+   */
+  inserirGuiaRef?: { lngLat: [number, number]; azimuteFonte?: number } | null;
+  /** Chamado quando o usuário clica no mapa com o guia visual ativo (insere o poste). */
+  onGuiaInserirClick?: (wgs84: LatLng) => void;
 }
 
 const COR_TIPO: maplibregl.ExpressionSpecification = [
@@ -501,6 +514,42 @@ export function MapCanvas(props: MapCanvasProps) {
       } else {
         src.setData({ type: "FeatureCollection", features: [] });
       }
+
+      // Guia visual de inserção: linha tracejada + label distância/ângulo.
+      const srcL = map.getSource(SRC.guiaLinha) as maplibregl.GeoJSONSource | undefined;
+      const srcP = map.getSource(SRC.guiaLabel) as maplibregl.GeoJSONSource | undefined;
+      if (!srcL || !srcP) return;
+      const guiaRef = emModoInserir() ? propsRef.current.inserirGuiaRef : null;
+      if (!guiaRef) {
+        srcL.setData({ type: "FeatureCollection", features: [] });
+        srcP.setData({ type: "FeatureCollection", features: [] });
+        return;
+      }
+      const refPos: LatLng = { lng: guiaRef.lngLat[0], lat: guiaRef.lngLat[1] };
+      const cursorPos: LatLng = { lng: e.lngLat.lng, lat: e.lngLat.lat };
+      const dist = distanciaM(refPos, cursorPos);
+      const az = azimuteEntre(refPos, cursorPos);
+      let angStr: string;
+      if (guiaRef.azimuteFonte != null) {
+        // Ângulo de deflexão em relação ao alinhamento da rede (fonte→ref continuando).
+        const alinhamento = normalizarAzimute(guiaRef.azimuteFonte + 180);
+        const defl = ((az - alinhamento + 540) % 360) - 180; // [-180, 180]
+        angStr = `${Math.abs(defl).toFixed(0)}°${defl >= 0 ? "D" : "E"}`;
+      } else {
+        angStr = `Az ${az.toFixed(0)}°`;
+      }
+      const midLng = (guiaRef.lngLat[0] + e.lngLat.lng) / 2;
+      const midLat = (guiaRef.lngLat[1] + e.lngLat.lat) / 2;
+      srcL.setData({
+        type: "Feature",
+        geometry: { type: "LineString", coordinates: [guiaRef.lngLat, [e.lngLat.lng, e.lngLat.lat]] },
+        properties: {},
+      });
+      srcP.setData({
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [midLng, midLat] },
+        properties: { texto: `${dist.toFixed(0)} m · ${angStr}` },
+      });
     });
 
     // Selecionar um trecho (só no modo selecionar).
@@ -581,6 +630,7 @@ export function MapCanvas(props: MapCanvasProps) {
     // ── BDGD postes: clique → iniciar fluxo de correção de coordenada ────
     map.on("click", BDGD_LYR.postes, (e) => {
       if (propsRef.current.modoSelecaoPrancha || propsRef.current.modoDesenharAreaBdgd || propsRef.current.modoInserirExistente) return;
+      if (emModoInserir()) return; // guia elástico tem prioridade
       if (propsRef.current.modoBdgdCorrigir) return; // em modo correção não re-seleciona
       // Se há um poste capturado (snap) próximo ao clique, o snap handler tem prioridade.
       // Usa bbox de 12px (≥ circle-radius 7) para não perder cliques ligeiramente deslocados.
@@ -599,6 +649,7 @@ export function MapCanvas(props: MapCanvasProps) {
     // ── BDGD transformadores: clique → iniciar fluxo de correção ─────────
     map.on("click", BDGD_LYR.transformadores, (e) => {
       if (propsRef.current.modoSelecaoPrancha || propsRef.current.modoDesenharAreaBdgd || propsRef.current.modoInserirExistente) return;
+      if (emModoInserir()) return; // guia elástico tem prioridade
       if (propsRef.current.modoBdgdCorrigir) return;
       // Se há um trafo capturado (snap) próximo ao clique, o snap handler tem prioridade.
       if (map.getLayer("mkf-snap-trafos")) {
@@ -636,6 +687,18 @@ export function MapCanvas(props: MapCanvasProps) {
 
     // Clique geral: adicionar (modo adicionar) ou desmarcar (clique no vazio).
     map.on("click", (e) => {
+      // Modo inserir medido tem prioridade absoluta — ignora flags de outros layers.
+      if (propsRef.current.modo === "inserir") {
+        bdgdClickHandled = false;
+        snapClickHandledRef.current = false;
+        // Clique em poste de projeto = troca de referência (tratado no mousedown);
+        // Clique no mapa vazio + guia ativo = inserir poste.
+        const sobrePoste = map.queryRenderedFeatures(e.point, { layers: [LYR.pontos] });
+        if (sobrePoste.length === 0 && propsRef.current.inserirGuiaRef) {
+          propsRef.current.onGuiaInserirClick?.({ lat: e.lngLat.lat, lng: e.lngLat.lng });
+        }
+        return;
+      }
       // Se um layer BDGD ou snap já tratou este clique, ignora.
       if (bdgdClickHandled) { bdgdClickHandled = false; return; }
       if (snapClickHandledRef.current) { snapClickHandledRef.current = false; return; }
@@ -697,7 +760,8 @@ export function MapCanvas(props: MapCanvasProps) {
         propsRef.current.onAdicionarPonto?.({ lat: e.lngLat.lat, lng: e.lngLat.lng });
         return;
       }
-      if (m === "ligar" || m === "inserir") return; // cliques tratados pelo handler dos postes
+      if (m === "ligar") return; // cliques tratados pelo handler dos postes
+      // m === "inserir" já foi tratado no topo do handler
       const sobre = map.queryRenderedFeatures(e.point, {
         layers: [LYR.pontos, LYR.fotos, LYR.linhas],
       });
@@ -1255,6 +1319,7 @@ export function MapCanvas(props: MapCanvasProps) {
       map.on("click", LYR_SP, (e) => {
         console.log("[snap] clique em LYR_SP", { features: e.features?.length, modoIns: propsRef.current.modoInserirExistente, modoArea: propsRef.current.modoDesenharAreaBdgd });
         if (propsRef.current.modoInserirExistente || propsRef.current.modoDesenharAreaBdgd) return;
+        if (propsRef.current.modo === "inserir") return; // modo inserir medido tem prioridade
         const f = e.features?.[0];
         if (!f || f.geometry.type !== "Point") { console.log("[snap] sem feature ou geometria inválida", f?.geometry?.type); return; }
         const idx = f.properties?.idx as number | undefined;
@@ -1267,6 +1332,7 @@ export function MapCanvas(props: MapCanvasProps) {
       map.on("click", LYR_ST, (e) => {
         console.log("[snap] clique em LYR_ST", { features: e.features?.length, modoIns: propsRef.current.modoInserirExistente });
         if (propsRef.current.modoInserirExistente || propsRef.current.modoDesenharAreaBdgd) return;
+        if (propsRef.current.modo === "inserir") return; // modo inserir medido tem prioridade
         const f = e.features?.[0];
         if (!f || f.geometry.type !== "Point") return;
         const idx = f.properties?.idx as number | undefined;
@@ -2177,6 +2243,8 @@ function desenharProjeto(
   map.addSource(SRC.preview, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
   map.addSource(SRC.medicao, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
   map.addSource(SRC.estaiSim, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+  map.addSource(SRC.guiaLinha, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+  map.addSource(SRC.guiaLabel, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
 
   // Destaque do trecho selecionado (linha grossa por baixo).
   map.addLayer({
@@ -2224,6 +2292,33 @@ function desenharProjeto(
     type: "line",
     source: SRC.preview,
     paint: { "line-color": "#ff9d00", "line-width": 2, "line-dasharray": [2, 2] },
+  });
+
+  // Guia elástico de inserção: linha tracejada ciano do ref ao cursor.
+  map.addLayer({
+    id: LYR.guiaLinha,
+    type: "line",
+    source: SRC.guiaLinha,
+    paint: { "line-color": "#22d3ee", "line-width": 2, "line-dasharray": [5, 3] },
+  });
+  // Label do guia: distância (m) e ângulo (°D/°E) no ponto médio da linha.
+  map.addLayer({
+    id: LYR.guiaLabel,
+    type: "symbol",
+    source: SRC.guiaLabel,
+    layout: {
+      "text-field": ["get", "texto"],
+      "text-size": 13,
+      "text-anchor": "left",
+      "text-offset": [0.8, 0],
+      "text-allow-overlap": true,
+      "text-ignore-placement": true,
+    },
+    paint: {
+      "text-color": "#22d3ee",
+      "text-halo-color": "rgba(0,0,0,0.8)",
+      "text-halo-width": 1.5,
+    },
   });
 
   // Anel de seleção (abaixo dos pontos; segue o ponto no arraste, mesma fonte).

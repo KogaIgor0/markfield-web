@@ -7,7 +7,7 @@ import { PainelTrecho } from "./ui/PainelTrecho";
 import { importarKml, importarMkf, importarPacote, type RelatorioImport } from "./io/pacote";
 import { parseKmlRede } from "./io/kmlRede";
 import { mesclarProjetos, type RelatorioMerge } from "./domain/merge";
-import { direcoesDePonto, ehErro, estenderPonto, inserirNoVao } from "./domain/inserir";
+import { azimuteEntre, direcoesDePonto, ehErro, estenderPonto, inserirNoVao } from "./domain/inserir";
 import { PainelInserir, type EspecInsercao } from "./ui/PainelInserir";
 import { baixar, exportarMkf, nomeArquivoMkf } from "./io/exportar";
 import { gerarDxfCadastro } from "./io/dxf";
@@ -227,6 +227,13 @@ export function App() {
     [projeto, inserirRefId, ordemPorId],
   );
   const refInserir = projeto && inserirRefId ? acharPonto(projeto, inserirRefId) : undefined;
+
+  // Guia visual de inserção: posição do ref + azimute do vizinho fonte.
+  const inserirGuiaRef = useMemo(() => {
+    if (modo !== "inserir" || !refInserir) return null;
+    const azimuteFonte = direcoesInserir?.vizinhos.find((v) => v.sentido === "fonte")?.azimuteGraus;
+    return { lngLat: [refInserir.wgs84.lng, refInserir.wgs84.lat] as [number, number], azimuteFonte };
+  }, [modo, refInserir, direcoesInserir]);
 
   // Estruturas (B3): código por poste — rede compacta (CE) ou nua (N).
   const estruturas = useMemo(() => {
@@ -481,6 +488,7 @@ export function App() {
 
   const onSelecionarPosteExistente = useCallback((idx: number, _wgs84: LatLng) => {
     console.log("[app] onSelecionarPosteExistente chamado", { idx });
+    if (modo === "inserir") return; // modo inserir medido tem prioridade
     setSelecionadoExistente({ tipo: "poste", idx });
     setModoMoverExistente(false);
     // Fecha painéis de projeto para não sobrepor
@@ -490,9 +498,10 @@ export function App() {
     setBdgdSelecionado(null);
     setBdgdDeltaPendente(null);
     setModoBdgdCorrigir(false);
-  }, []);
+  }, [modo]);
 
   const onSelecionarTrafoExistente = useCallback((idx: number, _wgs84: LatLng) => {
+    if (modo === "inserir") return; // modo inserir medido tem prioridade
     setSelecionadoExistente({ tipo: "trafo", idx });
     setModoMoverExistente(false);
     setSelecionadoId(null);
@@ -501,7 +510,7 @@ export function App() {
     setBdgdSelecionado(null);
     setBdgdDeltaPendente(null);
     setModoBdgdCorrigir(false);
-  }, []);
+  }, [modo]);
 
   /** Move o elemento selecionado (poste ou trafo) para a posição clicada no mapa. */
   const onMoverElementoExistente = useCallback((wgs84: LatLng) => {
@@ -559,10 +568,11 @@ export function App() {
   /** Usuário clicou em um poste ou trafo BDGD no mapa → entra no fluxo de correção. */
   const onBdgdElementoClicado = useCallback((tipo: "poste" | "trafo", wgs84: LatLng) => {
     if (!projeto?.areaBdgd) return; // sem área BDGD, nada a corrigir
+    if (modo === "inserir") return; // inserção de ponto medido tem prioridade
     setBdgdSelecionado({ tipo, wgs84 });
     setBdgdDeltaPendente(null);
     setModoBdgdCorrigir(false);
-  }, [projeto?.areaBdgd]);
+  }, [projeto?.areaBdgd, modo]);
 
   /** Usuário clicou em "Corrigir coordenada" → entra no modo aguardar clique no mapa. */
   const onIniciarCorrecaoBdgd = useCallback(() => {
@@ -1012,6 +1022,25 @@ export function App() {
       setMensagem(`Ponto P${r.projeto.pontos.find((p) => p.id === r.id)?.numero ?? ""} inserido a ${spec.distanciaM} m.`);
     },
     [projeto, inserirRefId, atualizar],
+  );
+
+  // Inserção via guia elástico: clique no mapa calcula azimute + distância e chama estenderPonto.
+  const onGuiaInserirClick = useCallback(
+    (wgs84: LatLng) => {
+      if (!projeto || !inserirRefId || !refInserir) return;
+      const az = azimuteEntre(refInserir.wgs84, wgs84);
+      const dist = distanciaM(refInserir.wgs84, wgs84);
+      if (dist < 1) return; // clique muito perto do ref — ignora
+      const r = estenderPonto(projeto, inserirRefId, az, dist, {
+        tipoCabo: caboHerdado(projeto, inserirRefId),
+      });
+      if (ehErro(r)) { setErro(r.erro); return; }
+      atualizar(r.projeto);
+      setInserirRefId(null);
+      const num = r.projeto.pontos.find((p) => p.id === r.id)?.numero ?? "";
+      setMensagem(`P${num} inserido a ${dist.toFixed(0)} m.`);
+    },
+    [projeto, inserirRefId, refInserir, atualizar],
   );
 
   const aoSoltar = useCallback(
@@ -1616,7 +1645,7 @@ export function App() {
           modoSelecaoPrancha={modoSelecaoPrancha}
           capturaBbox={capturaBboxPrancha}
           onBboxPranchaConfirmado={onBboxPranchaConfirmado}
-          onBdgdElementoClicado={onBdgdElementoClicado}
+          onBdgdElementoClicado={modo === "inserir" ? undefined : onBdgdElementoClicado}
           modoBdgdCorrigir={modoBdgdCorrigir}
           onCorrigirPosicaoEscolhida={onCorrigirPosicaoEscolhida}
           bdgdDeltaAplicado={bdgdDeltaAplicado}
@@ -1628,11 +1657,13 @@ export function App() {
           onInserirPosteExistente={onInserirPosteExistente}
           onInserirTrafoExistente={onInserirTrafoExistente}
           onInserirSegmentoExistente={onInserirSegmentoExistente}
-          onSelecionarPosteExistente={onSelecionarPosteExistente}
-          onSelecionarTrafoExistente={onSelecionarTrafoExistente}
+          onSelecionarPosteExistente={modo === "inserir" ? undefined : onSelecionarPosteExistente}
+          onSelecionarTrafoExistente={modo === "inserir" ? undefined : onSelecionarTrafoExistente}
           elementoExistenteSelecionado={selecionadoExistente}
           modoMoverElementoExistente={modoMoverExistente}
           onMoverElementoExistente={onMoverElementoExistente}
+          inserirGuiaRef={inserirGuiaRef}
+          onGuiaInserirClick={onGuiaInserirClick}
         />
 
         {/* BarraFerramentas movida para a topbar */}
