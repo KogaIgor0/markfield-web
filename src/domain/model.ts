@@ -56,16 +56,90 @@ export type TipoPonto =
   | "postePropostoo" // sic — dois "o", compatibilidade com o app ("Poste proposto")
   | "generico" // "Genérico"
   | "transformador" // "Transformador"
+  // ── Adendo app v1.1.8 (aditivo; .mkf continua 1.0.0 / schemaVersion 1) ──
+  | "posteDuploTProposto" // "Poste duplo T proposto"
+  | "posteCircularExistente" // "Poste circular existente"
+  | "posteDuploTExistente" // "Poste duplo T existente"
+  | "posteMadeira" // "Poste de madeira" (existente)
+  | "transformadorExistente" // "Transformador existente"
+  | "chaveFusivelProposta" // "Chave fusível proposta"
+  | "chaveFusivelExistente" // "Chave fusível existente"
   | "outro";
+
+/** Valores de `pontos[].tipo` que o Web conhece (para normalizar arquivos de fora). */
+export const TIPOS_PONTO_CONHECIDOS: readonly TipoPonto[] = [
+  "postePropostoo",
+  "generico",
+  "transformador",
+  "posteDuploTProposto",
+  "posteCircularExistente",
+  "posteDuploTExistente",
+  "posteMadeira",
+  "transformadorExistente",
+  "chaveFusivelProposta",
+  "chaveFusivelExistente",
+  "outro",
+];
+
+/** Tipos que representam **rede existente** (não projetada) — situação "existente". */
+const TIPOS_EXISTENTES: ReadonlySet<TipoPonto> = new Set<TipoPonto>([
+  "posteCircularExistente",
+  "posteDuploTExistente",
+  "posteMadeira",
+  "transformadorExistente",
+  "chaveFusivelExistente",
+]);
+
+/** O ponto é rede existente (não projetada)? */
+export function ehTipoExistente(t: TipoPonto): boolean {
+  return TIPOS_EXISTENTES.has(t);
+}
+
+/**
+ * O ponto é um **elemento de rede** (pode ser ponta de trecho / nó da rede)?
+ * Tudo exceto `generico` (obstáculo/referência solta) e `outro`.
+ */
+export function ehPontoDeRede(t: TipoPonto): boolean {
+  return t !== "generico" && t !== "outro";
+}
+
+/** O ponto é um transformador (proposto ou existente)? */
+export function ehTipoTrafo(t: TipoPonto): boolean {
+  return t === "transformador" || t === "transformadorExistente";
+}
+
+/** O ponto é uma chave fusível (proposta ou existente)? */
+export function ehTipoChaveFusivel(t: TipoPonto): boolean {
+  return t === "chaveFusivelProposta" || t === "chaveFusivelExistente";
+}
+
+/**
+ * Normaliza um valor de `pontos[].tipo` vindo de um arquivo `.mkf`: valor
+ * conhecido passa; **desconhecido vira `generico`** (nunca derruba o arquivo nem
+ * perde o ponto — contrato do adendo v1.1.8).
+ */
+export function normalizarTipoPonto(valor: unknown): TipoPonto {
+  return typeof valor === "string" && (TIPOS_PONTO_CONHECIDOS as readonly string[]).includes(valor)
+    ? (valor as TipoPonto)
+    : "generico";
+}
 
 /**
  * Mapeia o símbolo como o app o exporta (rótulo em ExtendedData `simbolo`, ou
  * o id do `styleUrl`) para o `TipoPonto` interno. Tolerante a acento/caixa.
  */
 export function tipoPontoDeApp(valor: string | undefined | null): TipoPonto {
-  const v = (valor ?? "").trim().toLowerCase();
+  const bruto = (valor ?? "").trim();
+  // Id exato (igual ao do .mkf) tem prioridade.
+  if ((TIPOS_PONTO_CONHECIDOS as readonly string[]).includes(bruto)) return bruto as TipoPonto;
+  const v = bruto.toLowerCase();
+  const existente = v.includes("existente");
+  if (v.includes("chave")) return existente ? "chaveFusivelExistente" : "chaveFusivelProposta";
+  if (v.includes("transformador")) return existente ? "transformadorExistente" : "transformador";
+  if (v.includes("madeira")) return "posteMadeira";
+  if (v.includes("duplo")) return existente ? "posteDuploTExistente" : "posteDuploTProposto";
+  if (v.includes("circular")) return existente ? "posteCircularExistente" : "postePropostoo";
   if (v.includes("propost")) return "postePropostoo"; // "Poste proposto" / "postePropostoo"
-  if (v.includes("transformador")) return "transformador";
   if (v.includes("gen") || v.includes("generico")) return "generico"; // "Genérico"
   return "outro";
 }
@@ -74,11 +148,25 @@ export function tipoPontoDeApp(valor: string | undefined | null): TipoPonto {
 export function rotuloTipo(t: TipoPonto): string {
   switch (t) {
     case "postePropostoo":
-      return "Poste proposto";
+      return "Poste circular proposto";
     case "generico":
       return "Genérico";
     case "transformador":
-      return "Transformador";
+      return "Transformador proposto";
+    case "posteDuploTProposto":
+      return "Poste duplo T proposto";
+    case "posteCircularExistente":
+      return "Poste circular existente";
+    case "posteDuploTExistente":
+      return "Poste duplo T existente";
+    case "posteMadeira":
+      return "Poste de madeira";
+    case "transformadorExistente":
+      return "Transformador existente";
+    case "chaveFusivelProposta":
+      return "Chave fusível proposta";
+    case "chaveFusivelExistente":
+      return "Chave fusível existente";
     default:
       return "Outro";
   }
@@ -91,6 +179,12 @@ export type Origem = "campo" | "rede_existente" | "web";
 export interface Ponto {
   id: string;
   tipo: TipoPonto;
+  /**
+   * Valor original de `tipo` quando o arquivo trouxe um símbolo que o Web não
+   * conhece (virou `generico`). Só serve para devolver o valor intacto no
+   * re-export — o app pode conhecer um tipo que o Web ainda não.
+   */
+  tipoOriginal?: string;
   /** Numeração exibida ao usuário (ex.: "1"). Pode diferir do id interno. */
   numero?: string;
   wgs84: LatLng;
@@ -329,6 +423,11 @@ export interface Trecho {
    * frente (evita estai no poste sem espaço). Ausente = tração de projeto normal.
    */
   tracaoReduzida?: boolean;
+  /**
+   * Situação do trecho no levantamento do app (adendo v1.1.8): "proposta" ou
+   * "existente". Ausente = não informado (arquivos antigos). Preservado no re-export.
+   */
+  situacao?: "proposta" | "existente";
   origem: Origem;
 }
 
@@ -370,6 +469,22 @@ export interface Foto {
    * Ao importar do app fica indefinido (a foto não traz esse vínculo).
    */
   pontoId?: string;
+  /**
+   * Direção para onde a câmera apontava, em graus a partir do **norte verdadeiro**
+   * (0–360, horário) — adendo v1.1.8. Ausente = o app não registrou.
+   */
+  rumoGraus?: number;
+}
+
+/**
+ * Nota solta do app (adendo v1.1.8): anotação num ponto do mapa, sem ligação
+ * com ponto/trecho. Vive na raiz do `projeto.json` e é preservada no re-export.
+ */
+export interface Nota {
+  id: string;
+  wgs84: LatLng;
+  texto: string;
+  criadaEm?: string; // ISO 8601
 }
 
 /**
@@ -486,6 +601,16 @@ export interface ProjetoMeta {
    * projetos existentes que não tinham este campo).
    */
   tipoRede?: "compacta" | "nua";
+  /**
+   * Id do projeto no app (adendo v1.1.8) — usado pelo app para reconhecer o
+   * mesmo levantamento ao reimportar. O Web só preserva (round-trip).
+   */
+  projetoId?: string;
+  /**
+   * Tipo do projeto conforme o app (hoje só "levantamento"; o app só importa
+   * `.mkf` com esse valor). Preservado no round-trip; distinto de `tipoRede`.
+   */
+  tipo?: string;
   criadoEm: string; // ISO 8601
   atualizadoEm: string; // ISO 8601
 }
@@ -503,6 +628,8 @@ export interface Projeto {
   linhasLivres: LinhaLivre[];
   fotos: Foto[];
   referencias: Referencia[];
+  /** Notas soltas do app (adendo v1.1.8). Opcional: ausente em arquivos antigos. */
+  notas?: Nota[];
   /**
    * Área BDGD do projeto — snapshot da rede existente capturado pelo usuário.
    * Persiste no .mkf. Substituiu o antigo `contextoRedeExistente` (legado).

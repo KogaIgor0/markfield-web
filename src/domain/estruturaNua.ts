@@ -1,4 +1,5 @@
 import type { Ponto } from "./model";
+import { ehTipoTrafo } from "./model";
 import type { PosteModelado } from "./rede";
 import { LIMITE_TANGENTE_GRAUS } from "./rede";
 
@@ -99,7 +100,7 @@ export function classificarEstruturaNua(pm: PosteModelado, ponto: Ponto): Estrut
 
 /** Regra automática da norma DIS-NOR-018 (sem override manual). */
 function estruturaNuaAutomatica(pm: PosteModelado, ponto: Ponto): EstruturaAtribuida {
-  const trafo = ponto.tipo === "transformador";
+  const trafo = ehTipoTrafo(ponto.tipo);
 
   // ── Transformador (DIS-NOR-018 Est. 11/12) ───────────────────────────────
   if (trafo) {

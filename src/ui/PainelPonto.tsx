@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { DadosTransformador, EquipamentoPosto, LatLng, Ponto, TipoPonto } from "../domain/model";
+import { ehTipoTrafo } from "../domain/model";
 import type { PatchPonto } from "../domain/edicao";
 import {
   CHFU_SPECS,
@@ -41,9 +42,16 @@ import { deUtm, formatarUtm, paraUtm } from "../geo/utm";
  */
 
 const TIPOS: { valor: TipoPonto; rotulo: string }[] = [
-  { valor: "postePropostoo", rotulo: "Poste proposto" },
+  { valor: "postePropostoo", rotulo: "Poste circular proposto" },
   { valor: "generico", rotulo: "Genérico" },
-  { valor: "transformador", rotulo: "Transformador" },
+  { valor: "transformador", rotulo: "Transformador proposto" },
+  { valor: "posteDuploTProposto", rotulo: "Poste duplo T proposto" },
+  { valor: "chaveFusivelProposta", rotulo: "Chave fusível proposta" },
+  { valor: "posteCircularExistente", rotulo: "Poste circular existente" },
+  { valor: "posteDuploTExistente", rotulo: "Poste duplo T existente" },
+  { valor: "posteMadeira", rotulo: "Poste de madeira" },
+  { valor: "transformadorExistente", rotulo: "Transformador existente" },
+  { valor: "chaveFusivelExistente", rotulo: "Chave fusível existente" },
   { valor: "outro", rotulo: "Outro" },
 ];
 
@@ -574,12 +582,12 @@ export function PainelPonto({
       </div>
 
       {/* Seção EQUIPAMENTOS — transformador: painel completo */}
-      {ponto.tipo === "transformador" && (
+      {ehTipoTrafo(ponto.tipo) && (
         <PainelEquipamentosTrafo trafo={ponto.trafo} onEditar={onEditar} />
       )}
 
       {/* Seção EQUIPAMENTOS — demais tipos: PR + CHFU + aterramento */}
-      {ponto.tipo !== "transformador" && (
+      {!ehTipoTrafo(ponto.tipo) && (
         <PainelEquipamentosPoste
           eq={ponto.equipamentos}
           qtdAuto={qtdAutoEquip}

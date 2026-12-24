@@ -1,4 +1,5 @@
 import type { LatLng, Projeto } from "../domain/model";
+import { ehTipoTrafo } from "../domain/model";
 import type { RedeEsforcos } from "../domain/esforco";
 import type { ResumoMateriais } from "../domain/materiais";
 import {
@@ -161,7 +162,7 @@ export function gerarDxfPrancha(p: ParamsPrancha): string {
     // Postes + rótulos.
     for (const pt of p.projeto.pontos) {
       const [x, y] = proj.toXY(pt.wgs84);
-      if (pt.tipo === "transformador") {
+      if (ehTipoTrafo(pt.tipo)) {
         circle(CAM.trafo.nome, x, y, 1.6);
         circle(CAM.trafo.nome, x, y, 0.6);
       } else {

@@ -148,6 +148,7 @@ function subdividir(
       caminho: [{ ...wgs[i] }, { ...wgs[i + 1] }],
       origem: "web",
       observacao: modelo.observacao,
+      ...(modelo.situacao ? { situacao: modelo.situacao } : {}),
     });
   }
   return { pontos, trechos, primeiroTrechoId, ultimoNumero: numero };

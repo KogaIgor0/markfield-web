@@ -120,6 +120,9 @@ export function mesclarProjetos(
   const trechosNovos = novo.trechos.filter((t) => !idsTrechos.has(t.id));
   const linhasNovas = novo.linhasLivres.filter((l) => !idsLinhas.has(l.id));
   const refsNovas = novo.referencias.filter((r) => !idsRefs.has(r.id));
+  // Notas do app (adendo v1.1.8): une por id — as da base vencem, as inéditas entram.
+  const idsNotas = new Set((base.notas ?? []).map((n) => n.id));
+  const notasNovas = (novo.notas ?? []).filter((n) => !idsNotas.has(n.id));
 
   // Fotos inéditas — resolvendo conflito de nome-base (as duas equipes podem ter
   // "Foto1"). Guardamos o remapeamento pra reindexar os blobs.
@@ -174,6 +177,7 @@ export function mesclarProjetos(
     linhasLivres: [...base.linhasLivres, ...linhasNovas],
     fotos: [...base.fotos, ...fotosNovas],
     referencias: [...base.referencias, ...refsNovas],
+    ...(base.notas || notasNovas.length > 0 ? { notas: [...(base.notas ?? []), ...notasNovas] } : {}),
   };
 
   // Imagens: base + novas, reindexando as fotos renomeadas.

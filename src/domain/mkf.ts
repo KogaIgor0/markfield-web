@@ -14,7 +14,7 @@
  * aqui tratamos apenas da parte estruturada, que é a que exige contrato.
  */
 
-import type { Projeto } from "./model";
+import { normalizarTipoPonto, type Ponto, type Projeto } from "./model";
 
 /** Versão atual do contrato .mkf. Incrementar exige migração + alinhar com o app. */
 export const MKF_VERSION = "1.0.0" as const;
@@ -54,7 +54,24 @@ export function serializarMkf(payload: MkfPayload): {
 } {
   return {
     manifestJson: JSON.stringify(payload.manifest, null, 2),
-    projetoJson: JSON.stringify(payload.projeto, null, 2),
+    projetoJson: JSON.stringify(restaurarTiposOriginais(payload.projeto), null, 2),
+  };
+}
+
+/**
+ * Devolve, no JSON de saída, o `tipo` original de pontos cujo símbolo o Web não
+ * conhecia (adendo v1.1.8: "valor desconhecido vira genérico" só no Web; o app
+ * pode conhecer o tipo). Só mexe nos pontos que têm `tipoOriginal`.
+ */
+function restaurarTiposOriginais(projeto: Projeto): Projeto {
+  if (!projeto.pontos.some((p) => p.tipoOriginal !== undefined)) return projeto;
+  return {
+    ...projeto,
+    pontos: projeto.pontos.map((p) => {
+      if (p.tipoOriginal === undefined) return p;
+      const { tipoOriginal, ...resto } = p;
+      return { ...resto, tipo: tipoOriginal as Ponto["tipo"] };
+    }),
   };
 }
 
@@ -76,6 +93,16 @@ export function lerMkf(manifestJson: string, projetoJson: string): MkfPayload {
         (projeto as { schemaVersion?: unknown }).schemaVersion,
       )}`,
     );
+  }
+  // Adendo v1.1.8: `pontos[].tipo` desconhecido vira "generico" — o ponto NUNCA
+  // é descartado e o valor original é guardado para o re-export.
+  if (Array.isArray(projeto.pontos)) {
+    projeto.pontos = projeto.pontos.map((p) => {
+      const tipo = normalizarTipoPonto((p as { tipo?: unknown }).tipo);
+      const bruto = (p as { tipo?: unknown }).tipo;
+      if (tipo === bruto) return p;
+      return typeof bruto === "string" ? { ...p, tipo, tipoOriginal: bruto } : { ...p, tipo };
+    });
   }
   return { manifest, projeto };
 }

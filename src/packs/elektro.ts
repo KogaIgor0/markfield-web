@@ -1,4 +1,4 @@
-import type { TipoPonto } from "../domain/model";
+import { ehTipoTrafo, type TipoPonto } from "../domain/model";
 
 /**
  * Domain Pack — Neoenergia Elektro (SP). Fonte única de TODOS os valores
@@ -472,7 +472,7 @@ export const PACK_ELEKTRO: PackConcessionaria = {
 
 /** Camada DXF de um ponto conforme seu tipo. */
 export function camadaDoPonto(pack: PackConcessionaria, tipo: TipoPonto): CamadaDxf {
-  if (tipo === "transformador") return pack.camadas.transformador;
+  if (ehTipoTrafo(tipo)) return pack.camadas.transformador;
   if (tipo === "generico") return pack.camadas.posteGenerico;
   return pack.camadas.poste; // postePropostoo e outros
 }

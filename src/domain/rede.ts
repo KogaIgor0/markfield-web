@@ -1,4 +1,5 @@
 import type { Projeto } from "./model";
+import { ehTipoTrafo } from "./model";
 import { paraUtm } from "../geo/utm";
 
 /**
@@ -109,7 +110,7 @@ export function modelarRede(projeto: Projeto): RedeModelada {
     }
 
     let papel: Papel;
-    if (p.tipo === "transformador") papel = "trafo";
+    if (ehTipoTrafo(p.tipo)) papel = "trafo";
     else if (p.ehFonte) papel = "fonte";
     else if (grau === 0) papel = "isolado";
     else if (grau === 1) papel = "fim";

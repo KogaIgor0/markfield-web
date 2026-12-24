@@ -1,3 +1,4 @@
+import { BUILD } from "./config";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MapCanvas, type Modo, type EstiloBase, type MapAlvo } from "./map/MapCanvas";
 import { BarraFerramentas } from "./ui/BarraFerramentas";
@@ -106,9 +107,11 @@ function mensagemMerge(r: RelatorioMerge): string {
 }
 
 const TIPOS_ADD: { valor: TipoPonto; rotulo: string }[] = [
-  { valor: "postePropostoo", rotulo: "Poste proposto" },
+  { valor: "postePropostoo", rotulo: "Poste circular proposto" },
   { valor: "generico", rotulo: "Genérico" },
-  { valor: "transformador", rotulo: "Transformador" },
+  { valor: "transformador", rotulo: "Transformador proposto" },
+  { valor: "posteDuploTProposto", rotulo: "Poste duplo T proposto" },
+  { valor: "chaveFusivelProposta", rotulo: "Chave fusível proposta" },
 ];
 
 export function App() {
@@ -164,7 +167,7 @@ export function App() {
   const [bboxPendente, setBboxPendente] = useState<NonNullable<AreaBdgd["bbox"]> | null>(null);
   /** Modo de inserção manual de elemento existente no mapa. */
   const [modoInserirExistente, setModoInserirExistente] = useState<"poste" | "trafo" | "segmento" | null>(null);
-  const [bdgdCarregado, setBdgdCarregado] = useState(false);
+  const [, setBdgdCarregado] = useState(false); // (sem uso: a prancha não depende mais da BDGD)
   const [estiloBase, setEstiloBase] = useState<EstiloBase>("satellite");
   const [mostrarOsm, setMostrarOsm] = useState(false);
   const [voarPara, setVoarPara] = useState<MapAlvo | null>(null);
@@ -1208,6 +1211,7 @@ export function App() {
         {rel && projeto && (
           <div className="ct-resumo">
             {projeto.pontos.length} postes · {rel.trechos + rel.linhasLivres} trechos
+            <span style={{ opacity: 0.45 }}> · build {BUILD}</span>
             {!salvo && <span className="ct-unsaved-dot"> ●</span>}
           </div>
         )}
@@ -1380,16 +1384,11 @@ export function App() {
                   selecionarPonto(null);
                   selecionarTrecho(null);
                   setMostrarMateriais(false);
-                  if (bdgdCarregado) {
-                    // BDGD ativo: pede ao usuário para marcar a área primeiro
-                    setCapturaBboxPrancha(null);
-                    setModoSelecaoPrancha(true);
-                  } else {
-                    setCapturarContextoBdgdTrigger((v) => v + 1);
-                    setMostrarPrancha(true);
-                  }
+                  // Rede existente vem do levantamento (app) — não captura mais a BDGD.
+                  setCapturaBboxPrancha(null);
+                  setMostrarPrancha(true);
                 }}
-                title="Gera a prancha do projeto — marque a área da rede existente a incluir"
+                title="Gera a prancha do projeto"
               >
                 Prancha
               </button>
@@ -1586,27 +1585,15 @@ export function App() {
                   selecionarPonto(null);
                   selecionarTrecho(null);
                   setMostrarMateriais(false);
-                  if (bdgdCarregado) {
-                    setCapturaBboxPrancha(null);
-                    setModoSelecaoPrancha(true);
-                  } else {
-                    setCapturarContextoBdgdTrigger((v) => v + 1);
-                    setMostrarPrancha(true);
-                  }
+                  setCapturaBboxPrancha(null);
+                  setMostrarPrancha(true);
                 }}
-                title="Gerar prancha — marque a área para capturar rede existente"
+                title="Gerar prancha"
               >
                 <span className="tv-icon">📄</span>
                 <span className="tv-label">Prancha</span>
               </button>
-              <button
-                className={`tv-btn${modoDesenharAreaBdgd || !!bboxPendente ? " active" : ""}`}
-                onClick={() => setModoDesenharAreaBdgd((v) => !v)}
-                title={projeto?.areaBdgd?.bbox ? "Redefinir área do projeto" : "Definir área do projeto"}
-              >
-                <span className="tv-icon">⬜</span>
-                <span className="tv-label">Área</span>
-              </button>
+{/* Botão "Área" (captura BDGD) desativado: a rede existente vem do levantamento do app. */}
             </>
           )}
         </nav>

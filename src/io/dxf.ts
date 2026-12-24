@@ -1,4 +1,7 @@
 import type { LatLng, Projeto } from "../domain/model";
+import { ehTipoExistente, ehTipoTrafo } from "../domain/model";
+import { quebrarObservacao } from "../domain/observacao";
+import { caminhoDoTrecho, mapaDePontos } from "../domain/trechos";
 import { paraUtm } from "../geo/utm";
 import { camadaDoPonto, PACK_ELEKTRO, type CamadaDxf, type PackConcessionaria } from "../packs/elektro";
 
@@ -88,8 +91,9 @@ export function gerarDxfCadastro(
   let ent = "";
 
   // Trechos de rede (primária).
+  const porIdPt = mapaDePontos(projeto);
   for (const t of projeto.trechos) {
-    const caminho = t.caminho ?? [];
+    const caminho = caminhoDoTrecho(t, porIdPt) ?? [];
     for (let i = 0; i + 1 < caminho.length; i++) {
       ent += linha(cam.redePrimaria.nome, xy(caminho[i]), xy(caminho[i + 1]));
     }
@@ -104,10 +108,21 @@ export function gerarDxfCadastro(
   for (const p of projeto.pontos) {
     const c = xy(p.wgs84);
     const camada = camadaDoPonto(pack, p.tipo);
-    const raio = p.tipo === "transformador" ? pack.raioTrafoM : pack.raioPosteM;
+    const raio = ehTipoTrafo(p.tipo) ? pack.raioTrafoM : pack.raioPosteM;
     ent += circulo(camada.nome, c, raio);
     if (p.numero) {
       ent += texto(cam.numero.nome, [c[0] + raio, c[1] + raio], pack.alturaTextoM, p.numero);
+    }
+    // Poste EXISTENTE: observação do campo ao lado do símbolo (informativa).
+    if (ehTipoExistente(p.tipo)) {
+      quebrarObservacao(p.observacao, 24, 4).forEach((l, i) => {
+        ent += texto(
+          cam.numero.nome,
+          [c[0] + raio * 1.5, c[1] - raio - i * pack.alturaTextoM * 1.3],
+          pack.alturaTextoM,
+          l,
+        );
+      });
     }
   }
 

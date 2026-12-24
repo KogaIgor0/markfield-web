@@ -1,5 +1,6 @@
 import type { Feature, FeatureCollection, LineString, Point } from "geojson";
 import type { Projeto } from "../domain/model";
+import { caminhoDoTrecho, mapaDePontos } from "../domain/trechos";
 
 /**
  * Converte o modelo de domínio em FeatureCollections GeoJSON para o MapLibre.
@@ -52,17 +53,20 @@ export function fotosGeoJson(projeto: Projeto): FeatureCollection<Point> {
 }
 
 export function linhasGeoJson(projeto: Projeto): FeatureCollection<LineString> {
+  const porId = mapaDePontos(projeto);
   const trechos: Feature<LineString>[] = projeto.trechos
-    .filter((t) => t.caminho && t.caminho.length >= 2)
-    .map((t) => ({
+    .map((t) => ({ t, cam: caminhoDoTrecho(t, porId) }))
+    .filter((x): x is { t: typeof x.t; cam: NonNullable<typeof x.cam> } => Boolean(x.cam))
+    .map(({ t, cam }) => ({
       type: "Feature",
       geometry: {
         type: "LineString",
-        coordinates: t.caminho!.map((c) => [c.lng, c.lat]),
+        coordinates: cam.map((c) => [c.lng, c.lat]),
       },
       properties: {
         id: t.id,
         kind: "trecho",
+        situacao: t.situacao ?? "",
         estilo: t.estilo ?? "rede",
         reduzida: Boolean(t.tracaoReduzida),
         observacao: t.observacao ?? "",

@@ -58,3 +58,18 @@ describe("DXF de cadastro (Elektro)", () => {
     expect(dxf).toContain("TEXT");
   });
 });
+
+describe("observação de poste existente no DXF", () => {
+  it("sai como texto ao lado do poste existente, e não do proposto", async () => {
+    const { gerarDxfCadastro } = await import("./dxf");
+    const { projetoVazio } = await import("../domain/model");
+    const pr = projetoVazio("t");
+    pr.pontos.push(
+      { id: "a", tipo: "posteCircularExistente", wgs84: { lat: -22.9, lng: -47 }, origem: "campo", observacao: "11200 N1" },
+      { id: "b", tipo: "postePropostoo", wgs84: { lat: -22.9001, lng: -47 }, origem: "campo", observacao: "SO PROPOSTO" },
+    );
+    const dxf = gerarDxfCadastro(pr);
+    expect(dxf).toContain("11200 N1");
+    expect(dxf).not.toContain("SO PROPOSTO");
+  });
+});

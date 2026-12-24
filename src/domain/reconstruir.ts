@@ -1,6 +1,7 @@
 import { paraUtm } from "../geo/utm";
 import { novoId } from "./ids";
 import type { LatLng, Projeto, Trecho } from "./model";
+import { ehPontoDeRede } from "./model";
 
 /**
  * Reconstrução da topologia da rede importada.
@@ -75,7 +76,7 @@ export function reconstruirRede(projeto: Projeto, tolM = TOLERANCIA_SNAP_M): Res
   // obstáculos (cerca, córrego, árvore) — mesmo que fiquem sobre a linha do
   // levantamento, NÃO entram como nós da rede.
   const polesUtm = projeto.pontos
-    .filter((p) => p.tipo === "postePropostoo" || p.tipo === "transformador")
+    .filter((p) => ehPontoDeRede(p.tipo))
     .map((p) => {
       const u = paraUtm(p.wgs84);
       return { id: p.id, xy: { x: u.easting, y: u.northing } as XY };

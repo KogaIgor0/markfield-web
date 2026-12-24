@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import type { LatLng, Projeto } from "../domain/model";
+import type { LatLng, Projeto, TipoPonto } from "../domain/model";
+import { ehTipoExistente, ehTipoTrafo } from "../domain/model";
+import { quebrarObservacao } from "../domain/observacao";
 import type { PatchPonto } from "../domain/edicao";
 import type { RedeEsforcos } from "../domain/esforco";
 import type { ResumoMateriais } from "../domain/materiais";
@@ -889,7 +891,12 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
             {bbox &&
               projeto.pontos.map((p) => {
                 const [x, y] = toSvg(p.wgs84);
-                const trafo = p.tipo === "transformador";
+                // Rede EXISTENTE: símbolo próprio + observação do campo ao lado,
+                // sem balão de estrutura/esforço (não é projetada).
+                if (ehTipoExistente(p.tipo)) {
+                  return <PosteExistente key={`pt-${p.id}`} x={x} y={y} tipo={p.tipo} observacao={p.observacao} />;
+                }
+                const trafo = ehTipoTrafo(p.tipo);
                 const e = esforcos?.postes.get(p.id);
                 const cod = rotulosEstrutura.get(p.id);
                 const tp = acharPoste(p.posteTipo);
@@ -1489,6 +1496,61 @@ function TrechoVao({
 // --------------------------------------------------------------------------
 // Carimbo (provisório — DIS-NOR-012 Anexo I a validar)
 // --------------------------------------------------------------------------
+
+/**
+ * Poste/equipamento EXISTENTE na prancha: símbolo sem preenchimento (r = 2 mm) e,
+ * ao lado, a observação descrita em campo (ex.: "11200 N1"). Só informação.
+ */
+function PosteExistente({
+  x, y, tipo, observacao,
+}: { x: number; y: number; tipo: TipoPonto; observacao?: string }) {
+  const sw = 0.4;
+  let simbolo: JSX.Element;
+  switch (tipo) {
+    case "posteCircularExistente":
+      simbolo = (
+        <>
+          <circle cx={x} cy={y} r={2.0} fill="#fff" stroke="#000" strokeWidth={sw} />
+          <circle cx={x} cy={y} r={1.2} fill="none" stroke="#000" strokeWidth={sw} />
+        </>
+      );
+      break;
+    case "posteDuploTExistente":
+      simbolo = (
+        <>
+          <rect x={x - 1.8} y={y - 1.8} width={3.6} height={3.6} fill="#fff" stroke="#000" strokeWidth={sw} />
+          <path d={`M ${x - 1.8} ${y - 1.8} L ${x + 1.8} ${y + 1.8} M ${x + 1.8} ${y - 1.8} L ${x - 1.8} ${y + 1.8}`} stroke="#000" strokeWidth={sw} />
+        </>
+      );
+      break;
+    case "transformadorExistente":
+      simbolo = (
+        <polygon
+          points={`${x},${y - 2.4} ${x + 2.4},${y + 1.9} ${x - 2.4},${y + 1.9}`}
+          fill="#fff" stroke="#000" strokeWidth={sw}
+        />
+      );
+      break;
+    case "chaveFusivelExistente":
+      simbolo = (
+        <text x={x} y={y + 1.5} fontSize={4.2} fontWeight={700} textAnchor="middle" fill="#000">S</text>
+      );
+      break;
+    default: // posteMadeira
+      simbolo = <circle cx={x} cy={y} r={2.0} fill="#fff" stroke="#000" strokeWidth={sw} />;
+  }
+  const linhas = quebrarObservacao(observacao, 18, 4);
+  return (
+    <g>
+      {simbolo}
+      {linhas.map((l, i) => (
+        <text key={i} x={x + 3.2} y={y + 0.8 + i * 2.3} fontSize={2} fill="#000">
+          {l}
+        </text>
+      ))}
+    </g>
+  );
+}
 
 function Carimbo({ x, y, w, h, projeto, escala }: { x: number; y: number; w: number; h: number; projeto: Projeto; escala: number }) {
   const meta = projeto.meta;

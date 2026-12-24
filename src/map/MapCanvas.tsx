@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { Feature, FeatureCollection, Geometry, Point } from "geojson";
+import { ehTipoExistente } from "../domain/model";
+import { quebrarObservacao } from "../domain/observacao";
 import type { AreaBdgd, LatLng, PosteBdgd, Projeto, SegmentoMT, TipoPonto, TrafoExistente } from "../domain/model";
 import { fotosGeoJson, linhasGeoJson, pontosGeoJson } from "./geojson";
 import { BASE_MAPA, ESRI_MAXZOOM, MAPTILER_KEY } from "../config";
@@ -155,6 +157,8 @@ const LYR = {
   medicaoPts: "mkf-medicao-pts",
   guiaLinha: "mkf-guia-linha",
   guiaLabel: "mkf-guia-label",
+  pontosSimbolo: "mkf-pontos-simbolo",
+  linhasProposta: "mkf-linhas-proposta",
 } as const;
 
 function esc(s: unknown): string {
@@ -308,14 +312,104 @@ interface MapCanvasProps {
 const COR_TIPO: maplibregl.ExpressionSpecification = [
   "match",
   ["get", "tipo"],
-  "postePropostoo",
+  ["postePropostoo", "posteDuploTProposto", "chaveFusivelProposta"],
   "#f59e0b",
   "transformador",
   "#38bdf8",
   "generico",
   "#9e9e9e",
+  // Rede existente (adendo v1.1.8): tons claros — o contorno/forma vem do símbolo.
+  "transformadorExistente",
+  "#bae6fd",
+  ["posteCircularExistente", "posteDuploTExistente", "posteMadeira", "chaveFusivelExistente"],
+  "#e2e8f0",
   "#e5e7eb",
 ];
+
+/** Tipos (adendo v1.1.8) que ganham um símbolo desenhado por cima do círculo. */
+const TIPOS_COM_SIMBOLO = [
+  "posteDuploTProposto",
+  "posteCircularExistente",
+  "posteDuploTExistente",
+  "posteMadeira",
+  "transformadorExistente",
+  "chaveFusivelProposta",
+  "chaveFusivelExistente",
+] as const;
+
+/** Desenha o glifo de um tipo num canvas 32×32 (exibido a 16 px, pixelRatio 2). */
+function desenharSimbolo(tipo: (typeof TIPOS_COM_SIMBOLO)[number]): ImageData | null {
+  const N = 32;
+  const c = document.createElement("canvas");
+  c.width = N;
+  c.height = N;
+  const g = c.getContext("2d");
+  if (!g) return null;
+  const cx = N / 2;
+  const cy = N / 2;
+  g.lineWidth = 2.6;
+  g.lineJoin = "round";
+  g.lineCap = "round";
+  g.strokeStyle = "#0f172a";
+  g.fillStyle = "#0f172a";
+  const anel = (r: number) => {
+    g.beginPath();
+    g.arc(cx, cy, r, 0, Math.PI * 2);
+    g.stroke();
+  };
+  const quadrado = (comX: boolean) => {
+    const h = 9;
+    g.strokeRect(cx - h, cy - h, h * 2, h * 2);
+    if (comX) {
+      g.beginPath();
+      g.moveTo(cx - h, cy - h);
+      g.lineTo(cx + h, cy + h);
+      g.moveTo(cx + h, cy - h);
+      g.lineTo(cx - h, cy + h);
+      g.stroke();
+    }
+  };
+  switch (tipo) {
+    case "posteDuploTProposto":
+    case "posteDuploTExistente":
+      quadrado(true);
+      break;
+    case "posteCircularExistente":
+      anel(11);
+      anel(6);
+      break;
+    case "posteMadeira":
+      anel(10);
+      break;
+    case "transformadorExistente": {
+      g.beginPath();
+      g.moveTo(cx, cy - 11);
+      g.lineTo(cx + 10.5, cy + 8);
+      g.lineTo(cx - 10.5, cy + 8);
+      g.closePath();
+      g.stroke();
+      break;
+    }
+    case "chaveFusivelProposta":
+    case "chaveFusivelExistente":
+      g.font = "bold 24px sans-serif";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText("S", cx, cy + 1);
+      break;
+  }
+  return g.getImageData(0, 0, N, N);
+}
+
+/** Registra no mapa os ícones dos tipos novos (idempotente; sobrevive a troca de estilo). */
+function garantirIconesPontos(map: maplibregl.Map) {
+  for (const t of TIPOS_COM_SIMBOLO) {
+    const id = `mkf-sym-${t}`;
+    if (map.hasImage(id)) continue;
+    const img = desenharSimbolo(t);
+    if (img) map.addImage(id, img, { pixelRatio: 2 });
+  }
+}
 
 const COR_PAPEL: maplibregl.ExpressionSpecification = [
   "match",
@@ -375,6 +469,7 @@ export function MapCanvas(props: MapCanvasProps) {
   const dragRef = useRef<string | null>(null);
   const marcadoresRef = useRef<maplibregl.Marker[]>([]);
   const numerosRef = useRef<maplibregl.Marker[]>([]);
+  const obsExistenteRef = useRef<maplibregl.Marker[]>([]);
   const prontoRef = useRef(false); // mapa carregado (monotônico; não confiar em isStyleLoaded, que oscila)
   const popupBdgdRef = useRef<maplibregl.Popup | null>(null);
 
@@ -561,7 +656,7 @@ export function MapCanvas(props: MapCanvasProps) {
     });
 
     // Selecionar um trecho (só no modo selecionar).
-    map.on("click", LYR.linhas, (e) => {
+    map.on("click", [LYR.linhas, LYR.linhasProposta], (e) => {
       if (propsRef.current.modoSelecaoPrancha || propsRef.current.modoDesenharAreaBdgd || propsRef.current.modoInserirExistente) return;
       if (emModoLigar() || emModoAdicionar() || emModoInserir()) return;
       const id = e.features?.[0]?.properties?.id as string | undefined;
@@ -771,7 +866,7 @@ export function MapCanvas(props: MapCanvasProps) {
       if (m === "ligar") return; // cliques tratados pelo handler dos postes
       // m === "inserir" já foi tratado no topo do handler
       const sobre = map.queryRenderedFeatures(e.point, {
-        layers: [LYR.pontos, LYR.fotos, LYR.linhas],
+        layers: [LYR.pontos, LYR.fotos, LYR.linhas, LYR.linhasProposta],
       });
       if (sobre.length === 0) {
         propsRef.current.onSelecionar?.(null);
@@ -921,6 +1016,32 @@ export function MapCanvas(props: MapCanvasProps) {
       numerosRef.current = [];
     };
   }, [projeto, mostrarNumeros]);
+
+  // Observação de poste EXISTENTE: texto informativo ao lado do símbolo (marcador
+  // HTML, sem roubar clique). A observação de poste PROPOSTO vai no balão/popup.
+  useEffect(() => {
+    const map = mapRef.current;
+    for (const m of obsExistenteRef.current) m.remove();
+    obsExistenteRef.current = [];
+    if (!map || !projeto) return;
+    for (const p of projeto.pontos) {
+      if (!ehTipoExistente(p.tipo)) continue;
+      const linhas = quebrarObservacao(p.observacao, 22, 4);
+      if (linhas.length === 0) continue;
+      const el = document.createElement("div");
+      el.className = "rotulo-obs-existente";
+      el.textContent = linhas.join("\n");
+      el.style.pointerEvents = "none";
+      const mk = new maplibregl.Marker({ element: el, anchor: "top-left", offset: [9, 6] })
+        .setLngLat([p.wgs84.lng, p.wgs84.lat])
+        .addTo(map);
+      obsExistenteRef.current.push(mk);
+    }
+    return () => {
+      for (const m of obsExistenteRef.current) m.remove();
+      obsExistenteRef.current = [];
+    };
+  }, [projeto]);
 
   // Cursor conforme o modo (adicionar/ligar/medir = cruz).
   useEffect(() => {
@@ -2268,6 +2389,8 @@ function desenharProjeto(
     id: LYR.linhas,
     type: "line",
     source: SRC.linhas,
+    // Trecho "proposta" (adendo v1.1.8) é tracejado — desenhado na camada abaixo.
+    filter: ["!=", ["get", "situacao"], "proposta"],
     paint: {
       "line-color": [
         "match",
@@ -2283,6 +2406,30 @@ function desenharProjeto(
         "#4caf50",
       ],
       "line-width": 3,
+    },
+  });
+
+  map.addLayer({
+    id: LYR.linhasProposta,
+    type: "line",
+    source: SRC.linhas,
+    filter: ["==", ["get", "situacao"], "proposta"],
+    paint: {
+      "line-color": [
+        "match",
+        ["get", "estilo"],
+        "rede",
+        "#ff9d00",
+        "cerca",
+        "#f44336",
+        "continua",
+        "#4caf50",
+        "pontoTraco",
+        "#2196f3",
+        "#4caf50",
+      ],
+      "line-width": 3,
+      "line-dasharray": [2, 1.5],
     },
   });
 
@@ -2416,10 +2563,25 @@ function desenharProjeto(
     type: "circle",
     source: SRC.pontos,
     paint: {
-      "circle-radius": ["match", ["get", "tipo"], "transformador", 8, 7],
+      "circle-radius": ["match", ["get", "tipo"], ["transformador", "transformadorExistente"], 8, 7],
       "circle-color": corPonto,
       "circle-stroke-width": 2,
       "circle-stroke-color": "#ffffff",
+    },
+  });
+
+  // Símbolos dos tipos novos (adendo v1.1.8) — por cima do círculo, sem interferir
+  // no clique (a camada de círculos continua sendo a de seleção/arraste).
+  garantirIconesPontos(map);
+  map.addLayer({
+    id: LYR.pontosSimbolo,
+    type: "symbol",
+    source: SRC.pontos,
+    filter: ["in", ["get", "tipo"], ["literal", [...TIPOS_COM_SIMBOLO]]],
+    layout: {
+      "icon-image": ["concat", "mkf-sym-", ["get", "tipo"]],
+      "icon-allow-overlap": true,
+      "icon-ignore-placement": true,
     },
   });
 
