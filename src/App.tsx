@@ -1893,8 +1893,11 @@ export function App() {
             comprimentoM={compTrecho}
             vaoInfo={vaoInfo}
             tipoRede={projeto.meta.tipoRede ?? "compacta"}
-            onEditarTipoRede={(tipoRede) =>
-              atualizar({ ...projeto, meta: { ...projeto.meta, tipoRede } })
+            onEditarTipoRede={
+              // Rede existente tem o tipo próprio (no trecho); trocar aqui só vale para a rede NOVA.
+              selecionadoTrecho.situacao === "existente"
+                ? undefined
+                : (tipoRede) => atualizar({ ...projeto, meta: { ...projeto.meta, tipoRede } })
             }
             onAjustarVao={ajustarVaoSel}
             onRedividirVao={redividirVaoSel}

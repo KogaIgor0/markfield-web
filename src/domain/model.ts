@@ -103,6 +103,14 @@ export function ehPontoDeRede(t: TipoPonto): boolean {
   return t !== "generico" && t !== "outro";
 }
 
+/**
+ * O ponto recebe **numeração** no desenho? Só o que é projetado (rede proposta);
+ * rede existente não é numerada (regra do Igor, 24/12/2026).
+ */
+export function ehTipoNumerado(t: TipoPonto): boolean {
+  return ehPontoDeRede(t) && !ehTipoExistente(t);
+}
+
 /** O ponto é um transformador (proposto ou existente)? */
 export function ehTipoTrafo(t: TipoPonto): boolean {
   return t === "transformador" || t === "transformadorExistente";
@@ -428,6 +436,12 @@ export interface Trecho {
    * "existente". Ausente = não informado (arquivos antigos). Preservado no re-export.
    */
   situacao?: "proposta" | "existente";
+  /**
+   * Tecnologia da rede **existente** deste trecho (só para representar no projeto):
+   * "compacta" (coberta) ou "nua". Não altera o tipo de rede do projeto (`meta.tipoRede`),
+   * que vale para a rede **nova**. Ausente = usa o do projeto.
+   */
+  tipoRede?: "compacta" | "nua";
   origem: Origem;
 }
 

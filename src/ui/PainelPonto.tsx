@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { DadosTransformador, EquipamentoPosto, LatLng, Ponto, TipoPonto } from "../domain/model";
-import { ehTipoTrafo } from "../domain/model";
+import { ehTipoExistente, ehTipoTrafo, rotuloTipo } from "../domain/model";
 import type { PatchPonto } from "../domain/edicao";
 import {
   CHFU_SPECS,
@@ -107,6 +107,8 @@ export function PainelPonto({
   qtdAutoEquip = 1,
 }: Props) {
   const utm = paraUtm(ponto.wgs84);
+  // Rede existente: painel enxuto (descrição, posição do texto, coordenada) — não é projetada.
+  const existente = ehTipoExistente(ponto.tipo);
   // Coordenada bloqueada = ponto de campo ainda travado. Enquanto bloqueada,
   // não dá pra digitar coordenada nem entrar no modo mover.
   const bloqueado = Boolean(travado && !destravado);
@@ -157,7 +159,7 @@ export function PainelPonto({
   return (
     <aside className="painel">
       <div className="painel-topo">
-        <strong>{ponto.numero ? `Ponto P${ponto.numero}` : "Ponto"}</strong>
+        <strong>{existente ? rotuloTipo(ponto.tipo) : ponto.numero ? `Ponto P${ponto.numero}` : "Ponto"}</strong>
         <button className="painel-x" onClick={onFechar} aria-label="Fechar">
           ×
         </button>
@@ -174,6 +176,7 @@ export function PainelPonto({
         </select>
       </label>
 
+      {!existente && (
       <label className="campo">
         <span>Número</span>
         <input
@@ -183,13 +186,44 @@ export function PainelPonto({
           onKeyDown={enterBlur}
         />
       </label>
+      )}
 
       {/* ── Operação: observação / retirada / reinstalação (DIS-NOR-012) ── */}
       <div className="painel-operacao">
         <div className="painel-sub">Operação</div>
 
+        {ehTipoExistente(ponto.tipo) && (
+          <div className="campo">
+            <span>
+              Posição do texto <em className="op-dica">(ao lado do símbolo — automática por padrão)</em>
+            </span>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <select
+                value={ponto.balaoPos === undefined ? "auto" : String(ponto.balaoPos)}
+                onChange={(e) =>
+                  onEditar({ balaoPos: e.target.value === "auto" ? undefined : Number(e.target.value) })
+                }
+              >
+                <option value="auto">Automática</option>
+                <option value="0">Cima · direita</option>
+                <option value="1">Cima · esquerda</option>
+                <option value="2">Baixo · direita</option>
+                <option value="3">Baixo · esquerda</option>
+              </select>
+              <select
+                value={String(ponto.balaoDist ?? 0)}
+                onChange={(e) => onEditar({ balaoDist: Number(e.target.value) })}
+              >
+                <option value="0">Perto</option>
+                <option value="1">Médio</option>
+                <option value="2">Longe</option>
+              </select>
+            </div>
+          </div>
+        )}
+
         <label className="campo">
-          <span>Observação <em className="op-dica">(acima do balão, texto livre)</em></span>
+          <span>Observação <em className="op-dica">{existente ? "(texto ao lado do símbolo)" : "(acima do balão, texto livre)"}</em></span>
           <textarea
             rows={2}
             defaultValue={ponto.observacao ?? ""}
@@ -197,6 +231,8 @@ export function PainelPonto({
           />
         </label>
 
+        {!existente && (
+          <>
         <label className="campo">
           <span>
             Retirada{" "}
@@ -228,6 +264,8 @@ export function PainelPonto({
             onKeyDown={enterBlur}
           />
         </label>
+          </>
+        )}
       </div>
 
       <div className="painel-coord">
@@ -322,6 +360,8 @@ export function PainelPonto({
         </div>
       </div>
 
+      {!existente && (
+        <>
       <div className="painel-rede">
         <div className="painel-sub">Rede</div>
         <div className="rede-linha">
@@ -593,6 +633,9 @@ export function PainelPonto({
           qtdAuto={qtdAutoEquip}
           onEditar={(eq) => onEditar({ equipamentos: eq })}
         />
+      )}
+
+        </>
       )}
 
       <div className="painel-info">

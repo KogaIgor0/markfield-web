@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Trecho } from "../domain/model";
 import type { PatchTrecho } from "../domain/edicao";
 import { VAO_MAXIMO_M, VAO_MINIMO_M } from "../domain/vaos";
-import { CABOS, CABO_PADRAO, acharCabo } from "../domain/cabos";
+import { CABOS, CABOS_NUS, CABO_PADRAO, acharCabo } from "../domain/cabos";
 
 /** Painel do trecho selecionado: classe elétrica, comprimento do vão, observação. */
 
@@ -54,6 +54,77 @@ export function PainelTrecho({
 }: Props) {
   const longo = comprimentoM != null && comprimentoM > VAO_MAXIMO_M;
   const [alvo, setAlvo] = useState<number>(vaoInfo ? Math.round(vaoInfo.subVaoM) : VAO_MAXIMO_M);
+
+  // Rede EXISTENTE: só representa o que há no campo — escolhe tecnologia e condutor.
+  if (trecho.situacao === "existente") {
+    const tec = trecho.tipoRede ?? tipoRede ?? "compacta";
+    const lista = tec === "nua" ? CABOS_NUS : CABOS;
+    const valorCabo = lista.some((c) => c.codigo === trecho.tipoCabo) ? trecho.tipoCabo : "";
+    return (
+      <aside className="painel">
+        <div className="painel-topo">
+          <strong>Rede existente</strong>
+          <button className="painel-x" onClick={onFechar} aria-label="Fechar">
+            ×
+          </button>
+        </div>
+        <div className="vao-nota">Só para representar no projeto o que existe no campo.</div>
+
+        <div className="campo">
+          <span>Tipo de rede</span>
+          <div className="toggle-grupo">
+            <button
+              className={`toggle-btn${tec === "compacta" ? " ativo" : ""}`}
+              onClick={() => onEditar({ tipoRede: "compacta", tipoCabo: undefined })}
+            >
+              Compacta
+            </button>
+            <button
+              className={`toggle-btn${tec === "nua" ? " ativo" : ""}`}
+              onClick={() => onEditar({ tipoRede: "nua", tipoCabo: undefined })}
+            >
+              Rural / nua
+            </button>
+          </div>
+        </div>
+
+        <label className="campo">
+          <span>Condutor</span>
+          <select value={valorCabo} onChange={(e) => onEditar({ tipoCabo: e.target.value || undefined })}>
+            <option value="">(não informado)</option>
+            {lista.map((c) => (
+              <option key={c.codigo} value={c.codigo}>
+                {c.rotulo}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="campo">
+          <span>Observação</span>
+          <textarea
+            rows={2}
+            defaultValue={trecho.observacao ?? ""}
+            onBlur={(e) => onEditar({ observacao: e.target.value })}
+          />
+        </label>
+
+        {comprimentoM != null && (
+          <div className="painel-vao">
+            <div className="rede-linha">
+              <span>Comprimento do vão</span>
+              <strong>{comprimentoM.toFixed(1)} m</strong>
+            </div>
+          </div>
+        )}
+
+        <button className="btn-excluir" onClick={onExcluir}>
+          Excluir trecho
+        </button>
+      </aside>
+    );
+  }
+
   return (
     <aside className="painel">
       <div className="painel-topo">

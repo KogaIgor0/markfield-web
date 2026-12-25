@@ -1,5 +1,5 @@
 import type { LatLng, Projeto } from "../domain/model";
-import { ehTipoTrafo } from "../domain/model";
+import { ehTipoExistente, ehTipoTrafo } from "../domain/model";
 import type { RedeEsforcos } from "../domain/esforco";
 import type { ResumoMateriais } from "../domain/materiais";
 import {
@@ -168,7 +168,7 @@ export function gerarDxfPrancha(p: ParamsPrancha): string {
       } else {
         circle(CAM.poste.nome, x, y, 0.9);
       }
-      if (pt.numero) text(CAM.numero.nome, x + 1.6, y - 1.4, 2.6, pt.numero);
+      if (pt.numero && !ehTipoExistente(pt.tipo)) text(CAM.numero.nome, x + 1.6, y - 1.4, 2.6, pt.numero);
       const cod = p.rotulosEstrutura.get(pt.id);
       if (cod) text(CAM.estrutura.nome, x + 1.6, y + 2.6, 2.2, cod);
       const e = p.esforcos?.postes.get(pt.id);

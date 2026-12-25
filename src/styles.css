@@ -1101,6 +1101,11 @@ body {
   line-height: 1.15;
 }
 
+.rotulo-obs-proposto {
+  border-left: 3px solid #f59e0b;
+  font-weight: 600;
+}
+
 /* Mover ponto (deliberado) e travar/destravar coordenada de campo */
 .painel-mover {
   display: flex;

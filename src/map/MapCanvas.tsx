@@ -4,6 +4,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import type { Feature, FeatureCollection, Geometry, Point } from "geojson";
 import { ehTipoExistente } from "../domain/model";
 import { quebrarObservacao } from "../domain/observacao";
+import { posicaoTextoPonto } from "../domain/posicaoTexto";
 import type { AreaBdgd, LatLng, PosteBdgd, Projeto, SegmentoMT, TipoPonto, TrafoExistente } from "../domain/model";
 import { fotosGeoJson, linhasGeoJson, pontosGeoJson } from "./geojson";
 import { BASE_MAPA, ESRI_MAXZOOM, MAPTILER_KEY } from "../config";
@@ -1000,6 +1001,7 @@ export function MapCanvas(props: MapCanvasProps) {
     numerosRef.current = [];
     if (!map || !mostrarNumeros || !projeto) return;
     for (const p of projeto.pontos) {
+      if (ehTipoExistente(p.tipo)) continue; // rede existente não é numerada
       const num = p.numero?.trim();
       if (!num) continue;
       const el = document.createElement("div");
@@ -1017,22 +1019,32 @@ export function MapCanvas(props: MapCanvasProps) {
     };
   }, [projeto, mostrarNumeros]);
 
-  // Observação de poste EXISTENTE: texto informativo ao lado do símbolo (marcador
-  // HTML, sem roubar clique). A observação de poste PROPOSTO vai no balão/popup.
+  // Observação do ponto ao lado do símbolo (marcador HTML, sem roubar clique).
+  // Existente: só informação. Proposto: também aparece aqui (e no balão da prancha).
   useEffect(() => {
     const map = mapRef.current;
     for (const m of obsExistenteRef.current) m.remove();
     obsExistenteRef.current = [];
     if (!map || !projeto) return;
     for (const p of projeto.pontos) {
-      if (!ehTipoExistente(p.tipo)) continue;
       const linhas = quebrarObservacao(p.observacao, 22, 4);
       if (linhas.length === 0) continue;
       const el = document.createElement("div");
-      el.className = "rotulo-obs-existente";
+      // Existente: informativo (cinza). Proposto: com filete laranja (vai também no balão da prancha).
+      el.className = ehTipoExistente(p.tipo) ? "rotulo-obs-existente" : "rotulo-obs-existente rotulo-obs-proposto";
       el.textContent = linhas.join("\n");
       el.style.pointerEvents = "none";
-      const mk = new maplibregl.Marker({ element: el, anchor: "top-left", offset: [9, 6] })
+      // Posição: escolhida pelo usuário (balaoPos) ou automática (longe da rede).
+      const pos = posicaoTextoPonto(projeto, p);
+      const k = 9 + (p.balaoDist ?? 0) * 10;
+      const cfg = [
+        { anchor: "bottom-left", offset: [k, -k] },
+        { anchor: "bottom-right", offset: [-k, -k] },
+        { anchor: "top-left", offset: [k, k] },
+        { anchor: "top-right", offset: [-k, k] },
+      ][pos] as { anchor: maplibregl.PositionAnchor; offset: [number, number] };
+      if (pos === 1 || pos === 3) el.style.textAlign = "right";
+      const mk = new maplibregl.Marker({ element: el, anchor: cfg.anchor, offset: cfg.offset })
         .setLngLat([p.wgs84.lng, p.wgs84.lat])
         .addTo(map);
       obsExistenteRef.current.push(mk);

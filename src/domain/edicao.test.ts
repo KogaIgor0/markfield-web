@@ -129,3 +129,33 @@ describe("UTM ida-e-volta", () => {
     expect(volta.lng).toBeCloseTo(original.lng, 9);
   });
 });
+
+describe("numeração só do que é projetado", () => {
+  it("proximoNumero ignora postes existentes", async () => {
+    const { proximoNumero } = await import("./edicao");
+    const { projetoVazio } = await import("./model");
+    const pr = projetoVazio("n");
+    pr.pontos.push(
+      { id: "a", tipo: "posteCircularExistente", numero: "9", wgs84: { lat: 0, lng: 0 }, origem: "campo" },
+      { id: "b", tipo: "postePropostoo", numero: "2", wgs84: { lat: 0, lng: 0 }, origem: "campo" },
+    );
+    expect(proximoNumero(pr)).toBe("3");
+  });
+});
+
+describe("ligar postes existentes", () => {
+  it("trecho entre dois existentes nasce como rede existente, sem cabo herdado", async () => {
+    const { adicionarTrecho } = await import("./edicao");
+    const { projetoVazio } = await import("./model");
+    const pr = projetoVazio("x");
+    pr.pontos.push(
+      { id: "a", tipo: "posteMadeira", wgs84: { lat: 0, lng: 0 }, origem: "campo" },
+      { id: "b", tipo: "posteDuploTExistente", wgs84: { lat: 0, lng: 0.001 }, origem: "campo" },
+      { id: "c", tipo: "postePropostoo", wgs84: { lat: 0, lng: 0.002 }, origem: "web" },
+    );
+    const r1 = adicionarTrecho(pr, "a", "b");
+    expect(r1.projeto.trechos[0].situacao).toBe("existente");
+    const r2 = adicionarTrecho(r1.projeto, "b", "c");
+    expect(r2.projeto.trechos[1].situacao).toBeUndefined();
+  });
+});

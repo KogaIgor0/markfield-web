@@ -110,7 +110,7 @@ export function gerarDxfCadastro(
     const camada = camadaDoPonto(pack, p.tipo);
     const raio = ehTipoTrafo(p.tipo) ? pack.raioTrafoM : pack.raioPosteM;
     ent += circulo(camada.nome, c, raio);
-    if (p.numero) {
+    if (p.numero && !ehTipoExistente(p.tipo)) {
       ent += texto(cam.numero.nome, [c[0] + raio, c[1] + raio], pack.alturaTextoM, p.numero);
     }
     // Poste EXISTENTE: observação do campo ao lado do símbolo (informativa).

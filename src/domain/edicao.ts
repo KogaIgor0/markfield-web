@@ -1,5 +1,6 @@
 import { novoId } from "./ids";
 import type { LatLng, Ponto, Projeto, TipoPonto, Trecho } from "./model";
+import { ehTipoExistente, ehTipoNumerado } from "./model";
 
 /**
  * Motor de edição — Fase 2.
@@ -71,7 +72,9 @@ export function removerPonto(projeto: Projeto, id: string): Projeto {
 
 /** Próximo número sugerido (maior número existente + 1). */
 export function proximoNumero(projeto: Projeto): string {
+  // Só pontos numerados (projetados) entram na sequência — existentes não contam.
   const max = projeto.pontos.reduce((m, p) => {
+    if (!ehTipoNumerado(p.tipo) && p.tipo !== "generico") return m;
     const n = Number(p.numero);
     return Number.isFinite(n) && n > m ? n : m;
   }, 0);
@@ -137,6 +140,8 @@ export function adicionarTrecho(
   const a = projeto.pontos.find((p) => p.id === aPontoId);
   if (!de || !a || dePontoId === aPontoId) return { projeto, id: "" };
   const id = novoId("tr");
+  // Dois pontos de rede existente → o trecho também é rede existente (só representação).
+  const existente = ehTipoExistente(de.tipo) && ehTipoExistente(a.tipo);
   const trecho: Trecho = {
     id,
     classe: "indefinida",
@@ -144,7 +149,8 @@ export function adicionarTrecho(
     dePontoId,
     aPontoId,
     caminho: [{ ...de.wgs84 }, { ...a.wgs84 }],
-    tipoCabo: caboHerdado(projeto, dePontoId) ?? caboHerdado(projeto, aPontoId),
+    tipoCabo: existente ? undefined : (caboHerdado(projeto, dePontoId) ?? caboHerdado(projeto, aPontoId)),
+    ...(existente ? { situacao: "existente" as const } : {}),
     origem: "web",
   };
   return { projeto: tocar({ ...projeto, trechos: [...projeto.trechos, trecho] }), id };
@@ -156,7 +162,7 @@ export function removerTrecho(projeto: Projeto, id: string): Projeto {
 }
 
 export type PatchTrecho = Partial<
-  Pick<Trecho, "classe" | "observacao" | "tipoCabo" | "tracaoReduzida" | "fases">
+  Pick<Trecho, "classe" | "observacao" | "tipoCabo" | "tracaoReduzida" | "fases" | "tipoRede">
 >;
 
 /** Edita atributos de um trecho (classe elétrica, observação). */

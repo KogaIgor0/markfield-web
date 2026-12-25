@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import type { LatLng, Projeto, TipoPonto } from "../domain/model";
 import { ehTipoExistente, ehTipoTrafo } from "../domain/model";
 import { quebrarObservacao } from "../domain/observacao";
+import { posicaoTextoPonto } from "../domain/posicaoTexto";
 import type { PatchPonto } from "../domain/edicao";
 import type { RedeEsforcos } from "../domain/esforco";
 import type { ResumoMateriais } from "../domain/materiais";
@@ -894,7 +895,17 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                 // Rede EXISTENTE: símbolo próprio + observação do campo ao lado,
                 // sem balão de estrutura/esforço (não é projetada).
                 if (ehTipoExistente(p.tipo)) {
-                  return <PosteExistente key={`pt-${p.id}`} x={x} y={y} tipo={p.tipo} observacao={p.observacao} />;
+                  const posT = posicaoTextoPonto(projeto, p);
+                  const distT = p.balaoDist ?? 0;
+                  return (
+                    <PosteExistente
+                      key={`pt-${p.id}`}
+                      x={x} y={y} tipo={p.tipo} observacao={p.observacao}
+                      pos={posT} dist={distT}
+                      onClick={() => onEditarPonto?.(p.id, { balaoPos: (posT + 1) % 4 })}
+                      onShiftClick={() => onEditarPonto?.(p.id, { balaoDist: (distT + 1) % 3 })}
+                    />
+                  );
                 }
                 const trafo = ehTipoTrafo(p.tipo);
                 const e = esforcos?.postes.get(p.id);
@@ -1502,8 +1513,11 @@ function TrechoVao({
  * ao lado, a observação descrita em campo (ex.: "11200 N1"). Só informação.
  */
 function PosteExistente({
-  x, y, tipo, observacao,
-}: { x: number; y: number; tipo: TipoPonto; observacao?: string }) {
+  x, y, tipo, observacao, pos, dist, onClick, onShiftClick,
+}: {
+  x: number; y: number; tipo: TipoPonto; observacao?: string;
+  pos: number; dist: number; onClick: () => void; onShiftClick: () => void;
+}) {
   const sw = 0.4;
   let simbolo: JSX.Element;
   switch (tipo) {
@@ -1540,11 +1554,23 @@ function PosteExistente({
       simbolo = <circle cx={x} cy={y} r={2.0} fill="#fff" stroke="#000" strokeWidth={sw} />;
   }
   const linhas = quebrarObservacao(observacao, 18, 4);
+  // Texto ao lado do símbolo — posição como a do balão: 0 cima-dir · 1 cima-esq · 2 baixo-dir · 3 baixo-esq.
+  const LH = 2.3;
+  const d = 3.2 + dist * 2.5;
+  const dir = pos === 0 || pos === 2;
+  const cima = pos === 0 || pos === 1;
+  const tx = dir ? x + d : x - d;
+  const yBase = (i: number) =>
+    cima ? y - d + 0.8 - (linhas.length - 1 - i) * LH : y + d + 1.6 + i * LH;
   return (
-    <g>
+    <g
+      onClick={(e) => { if (e.shiftKey) { e.stopPropagation(); onShiftClick(); } else { onClick(); } }}
+      style={{ cursor: "pointer" }}
+    >
+      <title>Clique: mudar posição do texto · Shift+clique: ajustar distância</title>
       {simbolo}
       {linhas.map((l, i) => (
-        <text key={i} x={x + 3.2} y={y + 0.8 + i * 2.3} fontSize={2} fill="#000">
+        <text key={i} x={tx} y={yBase(i)} fontSize={2} fill="#000" textAnchor={dir ? "start" : "end"}>
           {l}
         </text>
       ))}

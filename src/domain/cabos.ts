@@ -49,6 +49,9 @@ export const CABO_PADRAO: string = PACK_ELEKTRO.normas.caboPadrao;
 /** Catálogo de cabos — fonte: PACK_ELEKTRO (DIS-NOR-013). */
 export const CABOS: Cabo[] = PACK_ELEKTRO.cabos;
 
+/** Catálogo de condutores nus (rede rural) — fonte: PACK_ELEKTRO (DIS-NOR-018). */
+export const CABOS_NUS: Cabo[] = PACK_ELEKTRO.cabosNus ?? [];
+
 /** Acha um cabo pelo código; cai no padrão quando ausente/desconhecido. */
 export function acharCabo(codigo?: string): Cabo {
   const c = codigo ? CABOS.find((x) => x.codigo === codigo) : undefined;
