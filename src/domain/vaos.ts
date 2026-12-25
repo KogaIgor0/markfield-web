@@ -1,6 +1,7 @@
 import { novoId } from "./ids";
 import { deUtm, paraUtm } from "../geo/utm";
 import type { LatLng, Ponto, Projeto, Trecho } from "./model";
+import { trechoEhExistente } from "./trechos";
 
 /**
  * Divisão de vãos (B2 / T2).
@@ -54,7 +55,9 @@ export interface VaoLongo {
 /** Trechos que ligam postes com comprimento acima do alvo. */
 export function vaosLongos(projeto: Projeto, alvoM = VAO_MAXIMO_M): VaoLongo[] {
   const r: VaoLongo[] = [];
+  const porIdPt = new Map(projeto.pontos.map((p) => [p.id, p]));
   for (const t of projeto.trechos) {
+    if (trechoEhExistente(t, porIdPt)) continue; // não se divide vão de rede existente
     const L = comprimentoTrechoM(projeto, t);
     if (L != null && L > alvoM + 1e-6) {
       r.push({ trechoId: t.id, comprimentoM: L, vaos: Math.ceil(L / alvoM) });
@@ -210,6 +213,7 @@ export function colapsarVaos(projeto: Projeto): Projeto {
         aPontoId: B.id,
         caminho: [{ ...A.wgs84 }, { ...B.wgs84 }],
         origem: "web",
+        ...(fim.modelo.situacao ? { situacao: fim.modelo.situacao } : {}),
         observacao: fim.modelo.observacao,
       });
     }
@@ -246,13 +250,15 @@ export function dividirVaos(projeto: Projeto, alvoM = VAO_MAXIMO_M): ResultadoDi
   let postesAdicionados = 0;
   let trechosDivididos = 0;
   let numero = maiorNumero(projeto);
+  const porIdOrig = new Map(projeto.pontos.map((p) => [p.id, p]));
 
   for (const t of projeto.trechos) {
     const de = t.dePontoId ? pontos.find((p) => p.id === t.dePontoId) : undefined;
     const a = t.aPontoId ? pontos.find((p) => p.id === t.aPontoId) : undefined;
     // Só divide vão "cru": liga dois postes reais (nenhuma ponta automática).
     const cru =
-      de && a && !autoSet.has(t.dePontoId as string) && !autoSet.has(t.aPontoId as string);
+      de && a && !autoSet.has(t.dePontoId as string) && !autoSet.has(t.aPontoId as string) &&
+      !trechoEhExistente(t, porIdOrig);
     if (!cru) {
       trechos.push(t);
       continue;

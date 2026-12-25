@@ -107,6 +107,7 @@ export function estenderPonto(
     aPontoId: id,
     caminho: [{ ...R.wgs84 }, { ...novoW }],
     tipoCabo: modelo.tipoCabo,
+    situacao: "proposta", // rede nova (tracejada), mesmo estendida a partir de rede existente
     origem: "web",
   };
   return {
@@ -177,6 +178,7 @@ export function inserirNoVao(
     aPontoId: id,
     caminho: [{ ...R.wgs84 }, { ...novoW }],
     tipoCabo: t.tipoCabo,
+    ...(t.situacao ? { situacao: t.situacao } : {}),
     origem: t.origem,
     observacao: t.observacao,
   };
@@ -188,6 +190,7 @@ export function inserirNoVao(
     aPontoId: vizinhoId,
     caminho: [{ ...novoW }, { ...V.wgs84 }],
     tipoCabo: t.tipoCabo,
+    ...(t.situacao ? { situacao: t.situacao } : {}),
     origem: t.origem,
     observacao: t.observacao,
   };

@@ -156,6 +156,30 @@ describe("ligar postes existentes", () => {
     const r1 = adicionarTrecho(pr, "a", "b");
     expect(r1.projeto.trechos[0].situacao).toBe("existente");
     const r2 = adicionarTrecho(r1.projeto, "b", "c");
-    expect(r2.projeto.trechos[1].situacao).toBeUndefined();
+    expect(r2.projeto.trechos[1].situacao).toBe("proposta");
+  });
+});
+
+describe("rede existente fora dos cálculos de projeto", () => {
+  it("materiais ignoram postes e trechos existentes; vãos longos existentes não são divididos", async () => {
+    const { resumoMateriais } = await import("./materiais");
+    const { vaosLongos, dividirVaos } = await import("./vaos");
+    const { projetoVazio } = await import("./model");
+    const pr = projetoVazio("m");
+    pr.pontos.push(
+      { id: "e1", tipo: "posteMadeira", wgs84: { lat: 0, lng: 0 }, origem: "campo" },
+      { id: "e2", tipo: "posteMadeira", wgs84: { lat: 0, lng: 0.004 }, origem: "campo" }, // ~440 m
+      { id: "p1", tipo: "postePropostoo", wgs84: { lat: 0, lng: 0.0041 }, origem: "web" },
+    );
+    pr.trechos.push(
+      { id: "t1", classe: "indefinida", dePontoId: "e1", aPontoId: "e2", origem: "campo", situacao: "existente" },
+      { id: "t2", classe: "indefinida", dePontoId: "e2", aPontoId: "p1", origem: "web", situacao: "proposta" },
+    );
+    const m = resumoMateriais(pr, new Map(), null, 0);
+    expect(m.postes).toBe(1);
+    expect(m.trechos).toBe(1);
+    expect(m.comprimentoRedeM).toBeLessThan(20);
+    expect(vaosLongos(pr)).toHaveLength(0);
+    expect(dividirVaos(pr).projeto.pontos).toHaveLength(3);
   });
 });

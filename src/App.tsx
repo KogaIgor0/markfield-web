@@ -61,6 +61,7 @@ import {
   vaosLongos,
   VAO_MAXIMO_M,
 } from "./domain/vaos";
+import { ehTipoExistente } from "./domain/model";
 import type { AreaBdgd, LatLng, PosteBdgd, Projeto, SegmentoMT, TipoPonto, TrafoExistente } from "./domain/model";
 import { projetoVazio } from "./domain/model";
 import { salvarProjetoDb, gerarDbId, type ProjetoArquivado } from "./db/projetosDb";
@@ -261,6 +262,7 @@ export function App() {
     if (rede && projeto) {
       const isNua = projeto.meta.tipoRede === "nua";
       for (const p of projeto.pontos) {
+        if (ehTipoExistente(p.tipo)) continue; // rede existente não recebe estrutura de projeto
         const pmod = rede.postes.get(p.id);
         if (pmod) {
           m.set(p.id, isNua ? classificarEstruturaNua(pmod, p) : classificarEstrutura(pmod, p));

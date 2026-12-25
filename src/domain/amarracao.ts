@@ -1,4 +1,4 @@
-import type { Ponto, Projeto } from "./model";
+import { ehTipoExistente, type Ponto, type Projeto } from "./model";
 import type { EstruturaAtribuida } from "./estrutura";
 import type { RedeModelada } from "./rede";
 import { distanciaM } from "./vaos";
@@ -54,12 +54,17 @@ function contexto(
       adj.get(t.aPontoId)!.add(t.dePontoId);
     }
   }
+  const ehExist = (id: string): boolean => {
+    const pt = porId.get(id);
+    return Boolean(pt && ehTipoExistente(pt.tipo));
+  };
   const amarra = (id: string): boolean => {
+    if (ehExist(id)) return true; // rede existente: ponto de partida/fim do lance projetado
     const cod = codigos.get(id)?.codigo ?? "";
     const grau = rede.postes.get(id)?.grau ?? 0;
     return ehAmarracao(cod, grau);
   };
-  return { porId, adj, amarra };
+  return { porId, adj, amarra, ehExist };
 }
 
 /**
@@ -112,9 +117,10 @@ export function validarAmarracao(
   codigos: Map<string, EstruturaAtribuida>,
   rede: RedeModelada,
 ): LanceLongo[] {
-  const { porId, adj, amarra } = contexto(projeto, codigos, rede);
+  const { porId, adj, amarra, ehExist } = contexto(projeto, codigos, rede);
   const lances: LanceLongo[] = [];
   percorrerLances(projeto, porId, adj, amarra, (deId, ateId, _cadeia, comp) => {
+    if (ehExist(deId) && ehExist(ateId)) return; // lance só de rede existente
     if (comp > LANCE_MAX_AMARRACAO_M + 1e-6) lances.push({ deId, ateId, comprimentoM: comp });
   });
   return lances;
@@ -140,10 +146,11 @@ function proporPontosEmLances(
   rede: RedeModelada,
   maxM: number,
 ): SugestaoCE4[] {
-  const { porId, adj, amarra } = contexto(projeto, codigos, rede);
+  const { porId, adj, amarra, ehExist } = contexto(projeto, codigos, rede);
   const sugestoes: SugestaoCE4[] = [];
   const jaSugerido = new Set<string>();
   percorrerLances(projeto, porId, adj, amarra, (deId, ateId, cadeia, comp) => {
+    if (ehExist(deId) && ehExist(ateId)) return;
     if (comp <= maxM + 1e-6) return;
     const n = Math.ceil(comp / maxM);
     const passo = comp / n;
@@ -211,6 +218,8 @@ export function proporEstribos(
   // Referência de estribo: grau≠2 (fonte, fim, derivação, trafo) OU CE3/CE3TR.
   // CE4 NÃO conta: a contagem de 300 m não é zerada por ancoragem.
   const amaEstribo = (id: string): boolean => {
+    const pt = porId.get(id);
+    if (pt && ehTipoExistente(pt.tipo)) return true;
     const cod = codigos.get(id)?.codigo ?? "";
     const grau = rede.postes.get(id)?.grau ?? 0;
     if (grau !== 2) return true;
@@ -219,7 +228,12 @@ export function proporEstribos(
 
   const sugestoes: SugestaoCE4[] = [];
   const jaSugerido = new Set<string>();
+  const existP = (id: string) => {
+    const pt = porId.get(id);
+    return Boolean(pt && ehTipoExistente(pt.tipo));
+  };
   percorrerLances(projeto, porId, adj, amaEstribo, (deId, ateId, cadeia, comp) => {
+    if (existP(deId) && existP(ateId)) return;
     if (comp <= LANCE_ESTRIBO_M + 1e-6) return;
     const n = Math.ceil(comp / LANCE_ESTRIBO_M);
     const passo = comp / n;

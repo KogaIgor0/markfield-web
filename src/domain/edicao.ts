@@ -150,7 +150,7 @@ export function adicionarTrecho(
     aPontoId,
     caminho: [{ ...de.wgs84 }, { ...a.wgs84 }],
     tipoCabo: existente ? undefined : (caboHerdado(projeto, dePontoId) ?? caboHerdado(projeto, aPontoId)),
-    ...(existente ? { situacao: "existente" as const } : {}),
+    situacao: existente ? ("existente" as const) : ("proposta" as const),
     origem: "web",
   };
   return { projeto: tocar({ ...projeto, trechos: [...projeto.trechos, trecho] }), id };

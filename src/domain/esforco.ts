@@ -1,4 +1,4 @@
-import type { LatLng, Ponto, Projeto, UtmPoint } from "./model";
+import { ehTipoExistente, type LatLng, type Ponto, type Projeto, type UtmPoint } from "./model";
 import { deUtm, paraUtm } from "../geo/utm";
 import {
   acharCabo,
@@ -210,7 +210,9 @@ export function modelarEsforcos(projeto: Projeto, opcoes: OpcoesEsforco = {}): R
     const esforcoDaN = Math.hypot(sx, sy); // R = |Σ Hᵢ·ûᵢ|
     // Capacidade: prioridade pro tipo de poste (B8); senão o valor manual; senão o padrão.
     const capacidadeDaN = capacidadeDoPoste(p.posteTipo) ?? p.capacidadeDaN ?? capacidadePadrao;
-    const precisaEstai = nviz > 0 && esforcoDaN > capacidadeDaN + 1e-6;
+    // Rede existente não é projetada: não pede estai (mas seus vãos continuam puxando os vizinhos).
+    const existente = ehTipoExistente(p.tipo);
+    const precisaEstai = !existente && nviz > 0 && esforcoDaN > capacidadeDaN + 1e-6;
     // Poste sugerido pelo esforço (menor que aguenta, 11 m circular — piloto).
     const sug = sugerirPoste(esforcoDaN);
     const pu = porId.get(p.id)!;
@@ -226,7 +228,7 @@ export function modelarEsforcos(projeto: Projeto, opcoes: OpcoesEsforco = {}): R
     }
 
     // Estais instalados (0, 1 ou mais), com a ponta no mapa. Compat com o formato antigo.
-    const estais: EstaiResolvido[] = estaisConfigurados(p, sugestaoAzimute).map((e) => ({
+    const estais: EstaiResolvido[] = (existente ? [] : estaisConfigurados(p, sugestaoAzimute)).map((e) => ({
       ...e,
       ate: pontaEstai(pu, e.azimuteGraus),
     }));

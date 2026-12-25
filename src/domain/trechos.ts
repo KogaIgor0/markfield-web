@@ -1,4 +1,4 @@
-import type { LatLng, Projeto, Trecho } from "./model";
+import { ehTipoExistente, type LatLng, type Projeto, type Trecho } from "./model";
 
 /**
  * Geometria desenhável de um trecho: o `caminho` explícito, ou — quando o arquivo
@@ -18,4 +18,18 @@ export function caminhoDoTrecho(
 
 export function mapaDePontos(projeto: Projeto): Map<string, { wgs84: LatLng }> {
   return new Map(projeto.pontos.map((p) => [p.id, p]));
+}
+
+/**
+ * O trecho é rede **existente** (não projetada)? `situacao: "existente"`; ou, sem
+ * situação informada, quando liga dois pontos de rede existente.
+ */
+export function trechoEhExistente(
+  trecho: Trecho,
+  porId: Map<string, { tipo?: string }>,
+): boolean {
+  if (trecho.situacao) return trecho.situacao === "existente";
+  const de = trecho.dePontoId ? porId.get(trecho.dePontoId) : undefined;
+  const a = trecho.aPontoId ? porId.get(trecho.aPontoId) : undefined;
+  return Boolean(de && a && ehTipoExistente(de.tipo as never) && ehTipoExistente(a.tipo as never));
 }

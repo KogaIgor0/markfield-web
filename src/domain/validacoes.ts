@@ -1,4 +1,4 @@
-import type { Projeto } from "./model";
+import { ehTipoExistente, type Projeto } from "./model";
 import type { RedeModelada } from "./rede";
 import type { EstruturaAtribuida } from "./estrutura";
 
@@ -33,6 +33,7 @@ export function validarPararaios(
 ): PararaiosPendente[] {
   const out: PararaiosPendente[] = [];
   for (const p of projeto.pontos) {
+    if (ehTipoExistente(p.tipo)) continue; // rede existente não é verificada
     const pm = rede.postes.get(p.id);
     if (!pm) continue;
     if (pm.papel !== "fim") continue; // gatilho v1: fim de linha

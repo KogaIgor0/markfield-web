@@ -1,4 +1,5 @@
-import type { Projeto } from "./model";
+import { ehTipoExistente, type Projeto } from "./model";
+import { trechoEhExistente } from "./trechos";
 import type { EstruturaAtribuida } from "./estrutura";
 import type { RedeEsforcos } from "./esforco";
 import { comprimentoTrechoM } from "./vaos";
@@ -72,7 +73,9 @@ export function resumoMateriais(
   const porCabo = new Map<string, number>();
   let comprimentoRedeM = 0;
   let espacadores = 0;
+  const porIdPt = new Map(projeto.pontos.map((p) => [p.id, p]));
   for (const t of projeto.trechos) {
+    if (trechoEhExistente(t, porIdPt)) continue; // rede existente não entra no quantitativo
     const L = comprimentoTrechoM(projeto, t);
     if (L == null) continue;
     comprimentoRedeM += L;
@@ -92,7 +95,8 @@ export function resumoMateriais(
 
   // Postes por tipo (altura/carga). Sem tipo definido → "—".
   const porTipo = new Map<string, { rotulo: string; n: number }>();
-  for (const p of projeto.pontos) {
+  const projetados = projeto.pontos.filter((p) => !ehTipoExistente(p.tipo));
+  for (const p of projetados) {
     const t = acharPoste(p.posteTipo);
     const codigo = t ? t.codigo : "—";
     const rotulo = t ? `${t.alturaM}/${t.cargaDaN} ${t.secao === "duploT" ? "DT" : ""}`.trim() : "(a definir)";
@@ -105,9 +109,9 @@ export function resumoMateriais(
     .sort((a, b) => a.codigo.localeCompare(b.codigo));
 
   return {
-    postes: projeto.pontos.length,
+    postes: projetados.length,
     postesPorTipo,
-    trechos: projeto.trechos.filter((t) => t.dePontoId && t.aPontoId).length,
+    trechos: projeto.trechos.filter((t) => t.dePontoId && t.aPontoId && !trechoEhExistente(t, porIdPt)).length,
     comprimentoRedeM,
     estruturas: [...porCodigo.entries()].map(([codigo, n]) => ({ codigo, n })).sort((a, b) => a.codigo.localeCompare(b.codigo)),
     cabos: cabos.sort((a, b) => a.codigo.localeCompare(b.codigo)),

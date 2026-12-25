@@ -1,7 +1,7 @@
 import { paraUtm } from "../geo/utm";
 import { novoId } from "./ids";
 import type { LatLng, Projeto, Trecho } from "./model";
-import { ehPontoDeRede } from "./model";
+import { ehPontoDeRede, ehTipoExistente } from "./model";
 
 /**
  * Reconstrução da topologia da rede importada.
@@ -127,6 +127,7 @@ export function reconstruirRede(projeto: Projeto, tolM = TOLERANCIA_SNAP_M): Res
         dePontoId: seq[i],
         aPontoId: seq[i + 1],
         caminho: [{ ...de.wgs84 }, { ...a.wgs84 }],
+        situacao: ehTipoExistente(de.tipo) && ehTipoExistente(a.tipo) ? "existente" : "proposta",
         origem: t.origem ?? "campo",
         observacao: t.observacao,
       });
