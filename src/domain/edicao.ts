@@ -41,6 +41,8 @@ export type PatchPonto = Partial<
     | "equipamentos"
     | "balaoPos"
     | "balaoDist"
+    | "posEquip"
+    | "trafoGiro"
     | "retirada"
     | "reinstalacao"
     | "capacidadeDaN"

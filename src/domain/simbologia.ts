@@ -83,7 +83,7 @@ function arcoParenteses(c: Pt, r: number): Pt[] {
  * pela esquerda (−x) e o símbolo fica à direita. Para ligar a um poste, gira-se o
  * símbolo para que +x aponte para fora do poste. Unidade: círculo "a instalar" = 1,5.
  */
-const L_TRACO = 3.5; // comprimento do traço de entrada
+export const L_TRACO = 1.2; // traço de entrada curto; a linha até o poste é desenhada na prancha
 const traco = (): Prim => ({ k: "l", a: [-L_TRACO, 0], b: [0, 0] });
 
 /** Chave-fusível, abertura com carga: "S" de dois meio-discos pretos + lâmina inclinada. */

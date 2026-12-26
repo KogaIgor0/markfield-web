@@ -268,6 +268,14 @@ export interface Ponto {
    */
   balaoDist?: number;
   /**
+   * Posição (na prancha, em mm de PAPEL a partir do centro do poste) da EXTREMIDADE da
+   * linha de cada equipamento (`ch` chave-fusível, `pr` para-raios, `at` aterramento).
+   * O símbolo fica na ponta da linha (DIS-NOR-012 pág. 82/83). Ausente = posição padrão.
+   */
+  posEquip?: Partial<Record<"ch" | "pr" | "at", { dx: number; dy: number }>>;
+  /** Giro do ramo do transformador/equipamentos na prancha, em quarto de volta (0..3) a partir da direção automática. */
+  trafoGiro?: number;
+  /**
    * Texto de **retirada** — exibido ACIMA do balão riscado (DIS-NOR-012).
    * Indica o poste/equipamento existente que será retirado. Ex.: "11300DT - M1".
    */
