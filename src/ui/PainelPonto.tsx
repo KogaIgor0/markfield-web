@@ -142,7 +142,9 @@ export function PainelPonto({
 
   // Estais (E-01): lista editável. Gravar `estais` migra e limpa os campos legados.
   const estaisPonto = (): EstaiPonto[] =>
-    (esforco?.estais ?? []).map((e) => ({ id: e.id, azimuteGraus: e.azimuteGraus, auto: e.auto }));
+    existente
+      ? (ponto.estais ?? []).map((e) => ({ ...e }))
+      : (esforco?.estais ?? []).map((e) => ({ id: e.id, azimuteGraus: e.azimuteGraus, auto: e.auto }));
   const gravarEstais = (lista: EstaiPonto[]) =>
     onEditar({ estais: lista, estaiInstalado: undefined, estaiAzimuteManual: undefined });
   const adicionarEstai = () =>
@@ -544,7 +546,7 @@ export function PainelPonto({
                 </div>
               );
             })()}
-            {!existente && !esforco.precisaEstai && esforco.estais.length === 0 && (
+            {!esforco.precisaEstai && esforco.estais.length === 0 && (
               <div className="estai-linha">Sem estai — esforço dentro da capacidade.</div>
             )}
             {esforco.pendente && (
@@ -595,13 +597,10 @@ export function PainelPonto({
                 </div>
               </div>
             ))}
-            {(esforco.precisaEstai || esforco.estais.length > 0 || existente) && (
+            {(esforco.precisaEstai || esforco.estais.length > 0) && (
               <button className="btn-estai" onClick={adicionarEstai}>
-                + Adicionar estai{existente ? " existente" : ""}{esforco.estais.length > 0 ? " (outro)" : ""}
+                + Adicionar estai{esforco.estais.length > 0 ? " (outro)" : ""}
               </button>
-            )}
-            {existente && (
-              <div className="estr-desc">Estai existente: só representação (linha contínua na prancha, fora do quantitativo).</div>
             )}
             <div className="estr-desc">Tração de projeto provisória (DIS-NOR-013) — a confirmar.</div>
           </>
@@ -641,6 +640,43 @@ export function PainelPonto({
         </>
       )}
 
+      {/* Rede EXISTENTE: só o que há no campo (representação) — sem estrutura, esforço, sugestão de poste ou quantitativo. */}
+      {existente && ponto.tipo !== "chaveFusivelExistente" && (
+        <>
+          <PainelEquipamentosExistente
+            eq={ponto.equipamentos ?? (ehTipoTrafo(ponto.tipo) && ponto.trafo
+              ? { paraRaio: ponto.trafo.paraRaio, paraRaioSpec: ponto.trafo.paraRaioSpec, chaveFusivel: ponto.trafo.chaveFusivel, chaveFusivelSpec: ponto.trafo.chaveFusivelSpec, aterramento: ponto.trafo.aterramento }
+              : undefined)}
+            onEditar={(eq) => onEditar({ equipamentos: eq })}
+          />
+          <div className="painel-trafo">
+            <div className="painel-sub">Estais existentes</div>
+            {(ponto.estais ?? []).map((e, i) => (
+              <div key={e.id} className="estai-girar">
+                <div className="estai-girar-topo">
+                  <span>Estai {i + 1}</span>
+                  <strong>{Math.round(e.azimuteGraus)}°</strong>
+                </div>
+                <div className="estai-girar-ctrl">
+                  <button className="btn-gira" title="Girar 5° (anti-horário)" onClick={() => girarEstaiPara(e.id, e.azimuteGraus - 5)}>↺</button>
+                  <input
+                    type="range" min={0} max={359} step={1}
+                    value={Math.round(e.azimuteGraus)}
+                    onChange={(ev) => girarEstaiPara(e.id, Number(ev.target.value))}
+                  />
+                  <button className="btn-gira" title="Girar 5° (horário)" onClick={() => girarEstaiPara(e.id, e.azimuteGraus + 5)}>↻</button>
+                  <button className="btn-estai-x" title="Remover este estai" onClick={() => removerEstai(e.id)}>✕</button>
+                </div>
+              </div>
+            ))}
+            <button className="btn-estai" onClick={adicionarEstai}>
+              + Adicionar estai existente{(ponto.estais ?? []).length > 0 ? " (outro)" : ""}
+            </button>
+            <div className="estr-desc">Só representação: linha contínua na prancha, fora do quantitativo.</div>
+          </div>
+        </>
+      )}
+
       <div className="painel-info">
         {ponto.origem === "web" ? "Criado no Web" : "Do campo"}
         {ponto.precisaoM != null && ` · precisão ${ponto.precisaoM} m`}
@@ -651,6 +687,73 @@ export function PainelPonto({
         Excluir ponto
       </button>
     </aside>
+  );
+}
+
+// --------------------------------------------------------------------------
+// Sub-componente: equipamentos EXISTENTES (poste/trafo existente) — só o que há no campo
+// --------------------------------------------------------------------------
+
+function PainelEquipamentosExistente({
+  eq,
+  onEditar,
+}: {
+  eq: EquipamentoPosto | undefined;
+  onEditar: (eq: EquipamentoPosto | undefined) => void;
+}) {
+  const patch = (delta: Partial<EquipamentoPosto>) => {
+    const next = { ...eq, ...delta };
+    onEditar(next.paraRaio || next.chaveFusivel || next.aterramento ? next : undefined);
+  };
+  return (
+    <div className="painel-trafo">
+      <div className="painel-sub">Equipamentos existentes</div>
+      <div className="trafo-equip-linha">
+        <label className="trafo-toggle trafo-toggle-inline">
+          <input
+            type="checkbox"
+            checked={eq?.chaveFusivel ?? false}
+            onChange={(e) =>
+              patch({ chaveFusivel: e.target.checked, chaveFusivelSpec: e.target.checked ? (eq?.chaveFusivelSpec ?? "15K") : undefined })
+            }
+          />
+          <span>Chave fusível</span>
+        </label>
+        {eq?.chaveFusivel && (
+          <select className="trafo-spec-sel" value={eq.chaveFusivelSpec ?? "15K"} onChange={(e) => patch({ chaveFusivelSpec: e.target.value })}>
+            {CHFU_SPECS.map((s) => (
+              <option key={s} value={s}>CHFU{s}</option>
+            ))}
+          </select>
+        )}
+      </div>
+      <div className="trafo-equip-linha">
+        <label className="trafo-toggle trafo-toggle-inline">
+          <input
+            type="checkbox"
+            checked={eq?.paraRaio ?? false}
+            onChange={(e) =>
+              patch({ paraRaio: e.target.checked, paraRaioSpec: e.target.checked ? (eq?.paraRaioSpec ?? "12K") : undefined })
+            }
+          />
+          <span>Para-raios</span>
+        </label>
+        {eq?.paraRaio && (
+          <select className="trafo-spec-sel" value={eq.paraRaioSpec ?? "12K"} onChange={(e) => patch({ paraRaioSpec: e.target.value })}>
+            {PARA_RAIO_SPECS.map((s) => (
+              <option key={s} value={s}>PR{s}</option>
+            ))}
+          </select>
+        )}
+      </div>
+      <div className="trafo-equip-linha">
+        <label className="trafo-toggle trafo-toggle-inline">
+          <input type="checkbox" checked={eq?.aterramento ?? false} onChange={(e) => patch({ aterramento: e.target.checked })} />
+          <span>Aterramento</span>
+        </label>
+      </div>
+      <div className="estr-desc">O símbolo do para-raios já inclui o aterramento; só o aterramento (ex.: cordoalha) desenha o símbolo à parte. Arraste a ponta da linha na prancha para reposicionar.</div>
+    </div>
   );
 }
 

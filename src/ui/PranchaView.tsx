@@ -397,13 +397,13 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
   const calcRamo = (p: Ponto, x: number, y: number, trafo: boolean, existente: boolean, angBalaoG: number) => {
     const suf = existente ? "_EXIST" : "_INSTALAR";
     // Equipamentos de proteção/manobra do poste (norma pág. 82/83/96): símbolos ao lado, ligados por traço.
-    const eqp = trafo && p.trafo
+    const eqp = trafo && p.trafo && !(existente && p.equipamentos)
       ? { pr: p.trafo.paraRaio, prSpec: p.trafo.paraRaioSpec, ch: p.trafo.chaveFusivel, chSpec: p.trafo.chaveFusivelSpec, at: p.trafo.aterramento }
       : p.equipamentos
         ? { pr: p.equipamentos.paraRaio, prSpec: p.equipamentos.paraRaioSpec, ch: p.equipamentos.chaveFusivel, chSpec: p.equipamentos.chaveFusivelSpec, at: p.equipamentos.aterramento }
         : null;
     const itensEq: { key: "ch" | "pr" | "at"; nome: NomeSimbolo; z: string; zOff: number; defGraus: number }[] = [];
-    if (eqp?.ch) itensEq.push({ key: "ch", nome: `CHAVE_FUSIVEL${suf}` as NomeSimbolo, z: eqp.chSpec ?? "15K", zOff: existente ? 6.6 : 4.4, defGraus: -45 });
+    if (eqp?.ch) itensEq.push({ key: "ch", nome: `CHAVE_FUSIVEL${suf}` as NomeSimbolo, z: eqp.chSpec ?? "15K", zOff: existente ? 5.6 : 4.4, defGraus: -45 });
     if (eqp?.pr) itensEq.push({ key: "pr", nome: `PARARAIOS${suf}` as NomeSimbolo, z: eqp.prSpec ?? "12K", zOff: 3.1, defGraus: 45 });
     // O símbolo do para-raios já contém o aterramento (norma p.82): só desenha o aterramento
     // à parte quando NÃO há para-raios (ex.: aterramento de cordoalha).
