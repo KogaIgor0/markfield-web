@@ -1,5 +1,5 @@
 import { novoId } from "./ids";
-import type { LatLng, Ponto, Projeto, TipoPonto, Trecho } from "./model";
+import type { DadosPrancha, LatLng, Ponto, Projeto, TipoPonto, Trecho } from "./model";
 import { ehTipoExistente, ehTipoNumerado } from "./model";
 
 /**
@@ -29,6 +29,20 @@ export function moverPonto(projeto: Projeto, id: string, wgs84: LatLng): Projeto
     return { ...t, caminho };
   });
   return tocar({ ...projeto, pontos, trechos });
+}
+
+/** Substitui os dados do carimbo da prancha (campos vazios são descartados). */
+export function editarDadosPrancha(projeto: Projeto, dados: DadosPrancha): Projeto {
+  const limpo: DadosPrancha = {};
+  for (const k of ["cliente", "obra", "responsavel", "concessionaria", "projeto"] as const) {
+    const grupo = dados[k] as Record<string, string | undefined> | undefined;
+    if (!grupo) continue;
+    const g: Record<string, string> = {};
+    for (const [c, v] of Object.entries(grupo)) if (v && v.trim()) g[c] = v;
+    if (Object.keys(g).length) (limpo as Record<string, unknown>)[k] = g;
+  }
+  if (dados.logo) limpo.logo = dados.logo;
+  return tocar({ ...projeto, meta: { ...projeto.meta, dadosPrancha: Object.keys(limpo).length ? limpo : undefined } });
 }
 
 /** Campos editáveis de um ponto pela UI. */

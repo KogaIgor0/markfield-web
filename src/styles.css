@@ -2835,3 +2835,39 @@ body {
 @media print {
   .eq-alca { display: none; }
 }
+
+/* ── Prancha: janela "Dados da prancha" ───────────────────────────────── */
+.prancha-btn-dados {
+  font: inherit; font-size: 13px; padding: 5px 10px; cursor: pointer;
+  border: 1px solid var(--hair); border-radius: 6px; background: #fff; color: var(--ink);
+}
+.prancha-btn-dados:hover { background: #f3efe6; }
+.dp-fundo {
+  position: fixed; inset: 0; z-index: 1100; background: rgba(0, 0, 0, 0.45);
+  display: flex; align-items: center; justify-content: center;
+}
+.dp-janela {
+  width: min(720px, 94vw); max-height: 90vh; display: flex; flex-direction: column;
+  background: #fff; color: var(--ink); border-radius: 10px; overflow: hidden;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4);
+}
+.dp-topo { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--hair); }
+.dp-x { border: 0; background: none; font-size: 22px; cursor: pointer; color: var(--muted); }
+.dp-aviso { padding: 8px 16px; font-size: 12px; background: #fff7e0; color: #6b5200; }
+.dp-corpo { padding: 12px 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+.dp-grupo { border: 1px solid var(--hair); border-radius: 8px; padding: 8px 12px 12px; margin: 0; }
+.dp-grupo legend { font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); padding: 0 6px; }
+.dp-campos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+.dp-campos label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); min-width: 0; }
+.dp-campos input { font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--hair); border-radius: 6px; color: var(--ink); background: #fff; min-width: 0; }
+.dp-logo-linha { display: flex; gap: 14px; align-items: center; }
+.dp-logo-prev { width: 150px; height: 56px; border: 1px dashed var(--hair); border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--muted); background: #fafafa; }
+.dp-logo-prev img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.dp-logo-acoes { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; font-size: 12px; color: var(--muted); }
+.dp-logo-acoes small { flex-basis: 100%; }
+.dp-erro { color: #b3261e; }
+.dp-rodape { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--hair); }
+.dp-btn { font: inherit; font-size: 13px; padding: 6px 12px; border: 1px solid var(--hair); border-radius: 6px; background: #fff; color: var(--ink); cursor: pointer; }
+.dp-ok { background: #1f3a5f; color: #fff; border-color: #1f3a5f; }
+@media (max-width: 560px) { .dp-campos { grid-template-columns: 1fr; } }
+@media print { .prancha-btn-dados, .dp-fundo { display: none !important; } }

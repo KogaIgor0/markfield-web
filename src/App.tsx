@@ -21,6 +21,7 @@ import {
   caboHerdado,
   definirFonte,
   editarPonto,
+  editarDadosPrancha,
   editarTrecho,
   moverPonto,
   removerPonto,
@@ -2200,6 +2201,7 @@ export function App() {
           materiais={materiais}
           onFechar={() => setMostrarPrancha(false)}
           onEditarPonto={(id, patch) => atualizar(editarPonto(projeto, id, patch))}
+          onEditarDados={(d) => atualizar(editarDadosPrancha(projeto, d))}
           areaBdgd={projeto?.areaBdgd}
         />
       )}

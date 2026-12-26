@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { createPortal } from "react-dom";
 import type { LatLng, Ponto, Projeto, TipoPonto } from "../domain/model";
 import { ehTipoExistente, ehTipoNumerado, ehTipoTrafo } from "../domain/model";
+import type { DadosPrancha } from "../domain/model";
+import { Carimbo, CaixaLogo, DadosPranchaModal, LOGO_TOTAL } from "./CarimboPrancha";
 import { quebrarObservacao } from "../domain/observacao";
 import { posicaoTextoPonto } from "../domain/posicaoTexto";
 import { trechoEhExistente } from "../domain/trechos";
@@ -52,6 +54,8 @@ interface Props {
   onFechar: () => void;
   /** Persiste edições de ponto (ex.: posição do balão) para sobreviver à navegação. */
   onEditarPonto?: (id: string, patch: PatchPonto) => void;
+  /** Grava os dados do carimbo (cliente, obra, responsável, concessionária, logotipo). */
+  onEditarDados?: (dados: DadosPrancha) => void;
   /** Área BDGD do projeto (rede existente) para desenhar na prancha. */
   areaBdgd?: AreaBdgd;
 }
@@ -61,7 +65,8 @@ type EscalaModo = "auto" | number;
 /** Pixels CSS por milímetro (padrão CSS: 96 px/inch, 1 inch = 25,4 mm). */
 const MM_TO_PX = 96 / 25.4;
 
-export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, onFechar, onEditarPonto, areaBdgd }: Props) {
+export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, onFechar, onEditarPonto, onEditarDados, areaBdgd }: Props) {
+  const [dadosAberto, setDadosAberto] = useState(false);
   // Arrasto da EXTREMIDADE da linha dos equipamentos (chave/para-raios/aterramento).
   type ChaveArr = "ch" | "pr" | "at" | "bal";
   const [arrasto, setArrasto] = useState<{ id: string; key: ChaveArr; dx: number; dy: number } | null>(null);
@@ -534,8 +539,16 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
 
   return createPortal(
     <div className="prancha-overlay">
+      {dadosAberto && (
+        <DadosPranchaModal
+          inicial={projeto.meta.dadosPrancha}
+          onSalvar={(d) => { onEditarDados?.(d); setDadosAberto(false); }}
+          onFechar={() => setDadosAberto(false)}
+        />
+      )}
       <div className="prancha-barra">
         <strong>Prancha</strong>
+        <button className="prancha-btn-dados" onClick={() => setDadosAberto(true)} title="Cliente, obra, responsável, concessionária e logotipo">Dados da prancha</button>
         <label>
           Folha
           <select value={folha} onChange={(e) => { setFolha(e.target.value as FolhaId); setCelulaIdx(null); }}>
@@ -1311,9 +1324,10 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
           )}
 
           {/* --- Painel direito: Norte, escala, simbologia, materiais --- */}
+          <CaixaLogo x={painel.x} y={painel.y} w={painel.w} logo={projeto.meta.dadosPrancha?.logo} />
           <PainelDireito
             x={painel.x}
-            y={painel.y}
+            y={painel.y + LOGO_TOTAL}
             w={painel.w}
             escala={escala}
             passoM={passoM}
@@ -1322,7 +1336,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
           />
 
           {/* --- Carimbo (provisório) --- */}
-          <Carimbo x={carimbo.x} y={carimbo.y} w={carimbo.w} h={carimbo.h} projeto={projeto} escala={escala} />
+          <Carimbo x={carimbo.x} y={carimbo.y} w={carimbo.w} h={carimbo.h} projeto={projeto} escala={escala} folhaTxt={`${(celulaIdx ?? 0) + 1}/${celulas?.length ?? 1}`} />
         </svg>
         </div>{/* prancha-transform */}
       </div>{/* prancha-papel */}
@@ -1862,39 +1876,6 @@ function PosteExistente({
           {l}
         </text>
       ))}
-    </g>
-  );
-}
-
-function Carimbo({ x, y, w, h, projeto, escala }: { x: number; y: number; w: number; h: number; projeto: Projeto; escala: number }) {
-  const meta = projeto.meta;
-  const data = new Date(meta.atualizadoEm || meta.criadoEm || Date.now()).toLocaleDateString("pt-BR");
-  // Divisão: espaço reservado do carimbo (esq.) | espaço de aprovação (dir.).
-  const divX = x + w * 0.62;
-  return (
-    <g data-camada="MF_CARIMBO">
-      {/* Divisória carimbo | aprovação */}
-      <line x1={divX} y1={y} x2={divX} y2={y + h} stroke="#000" strokeWidth={0.3} />
-
-      {/* Esquerda: espaço reservado do carimbo (sem campos inventados) */}
-      <text x={x + 3} y={y + 6} fontSize={3.2} fontWeight="bold" fill="#000">
-        MARKFIELD · Projeto de rede de distribuição
-      </text>
-      <text x={x + 3} y={y + 10.5} fontSize={2} fill="#888">
-        Espaço reservado para o carimbo (DIS-NOR-012 · Anexo I)
-      </text>
-      {/* Rodapé factual: nome, escala, folha, data (não é campo do carimbo) */}
-      <text x={x + 3} y={y + h - 3} fontSize={2.2} fill="#000">
-        {(meta.nome || "—") + "   ·   Escala 1:" + escala + "   ·   Folha 1/1   ·   " + data}
-      </text>
-
-      {/* Direita: espaço de aprovação da concessionária (em branco) */}
-      <text x={divX + 4} y={y + 6} fontSize={3} fontWeight="bold" fill="#000">
-        APROVAÇÃO
-      </text>
-      <text x={divX + 4} y={y + 10.5} fontSize={2} fill="#888">
-        {meta.concessionaria ? meta.concessionaria : "Concessionária"}
-      </text>
     </g>
   );
 }

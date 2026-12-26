@@ -609,7 +609,23 @@ export interface AreaBdgd {
 // --------------------------------------------------------------------------
 
 /** Metadados do projeto. */
+/**
+ * Dados que vão para o carimbo da prancha (todos opcionais; campo em branco
+ * aparece em branco na folha). Aditivo: .mkf antigos continuam abrindo.
+ */
+export interface DadosPrancha {
+  cliente?: { nome?: string; documento?: string; endereco?: string; contato?: string };
+  obra?: { descricao?: string; local?: string; municipio?: string; ordem?: string };
+  responsavel?: { nome?: string; titulo?: string; registro?: string; art?: string; contato?: string };
+  concessionaria?: { nome?: string; area?: string; numeroProjeto?: string };
+  projeto?: { numero?: string; revisao?: string; data?: string; desenhista?: string };
+  /** Logotipo do usuário (data URL PNG/JPG/SVG, já reduzido). */
+  logo?: { nome: string; dataUrl: string };
+}
+
 export interface ProjetoMeta {
+  /** Dados do carimbo da prancha (cliente, obra, responsável, concessionária, logotipo). */
+  dadosPrancha?: DadosPrancha;
   /** Nome legível do projeto (não é a fonte de verdade — ver DRS RD-02). */
   nome: string;
   /** Concessionária / praça (piloto: "neoenergia"). Escolhe o domain pack. */
