@@ -54,6 +54,19 @@ export interface CaboEntry {
   tracaoReduzidaDaN: number;
   /** As trações foram confirmadas contra a norma? (só A35P por ora). */
   tracaoConfirmada: boolean;
+  // ── Só cabos nus (DIS-NOR-012 Anexo VIII, Tabelas 42–47) ──
+  /** Material: CAA (código S), CA (A) ou CAL (W). */
+  material?: "CAA" | "CA" | "CAL";
+  /** Bitola AWG/MCM (ex.: "4", "1/0", "336,4"). */
+  bitola?: string;
+  /** Codificação do condutor no desenho (Tab.42/43/44): ex. "S04", "A4/0", "W155". */
+  codNorma?: string;
+  /** "projeto" = pode ser proposto em obra nova; "existente" = só para representar o que há no campo. */
+  uso?: "projeto" | "existente";
+  /** Restrição/observação normativa. */
+  nota?: string;
+  /** Origem da tração urbana: Tab.14 da norma ou estimada. */
+  tracaoFonte?: "tab14" | "estimada";
 }
 
 // ─── Postes ──────────────────────────────────────────────────────────────────
@@ -319,56 +332,288 @@ export const PACK_ELEKTRO: PackConcessionaria = {
   // expressamente proibidos em redes primárias.
   cabosNus: [
     {
-      // #4 CAA (AWG) — DIS-NOR-012 Tab.20: Ø 6,36 mm, ruptura 839 daN, 130 A
-      // Tração Tab.14: 75 daN/fase a VB=40 m (rede urbana nua existente — base de cálculo)
+      // 4 AWG CAA (Swan) — DIS-NOR-012 Tab.20; tração Tab.14 (40 m)
       codigo: "SWAN",
-      rotulo: "SWAN — #4 CAA (24,7 mm² total) — 15 kV",
+      rotulo: "SWAN — 4 AWG CAA · S04",
+      material: "CAA",
+      bitola: "4",
+      codNorma: "S04",
+      uso: "projeto",
       secaoMm2: 24.71,
       tensaoKv: 15,
       diametroMm: 6.36,
       rupturaDaN: 839,
       tracaoDaN: { urbana: 75, rural_alto: 102, rural_medio_baixo: 122 },
-      tracaoReduzidaDaN: 37,          // ≈ 25 % de 122 (VR≈20m, VB=40m, TB=122)
-      tracaoConfirmada: false,        // rural: aguarda Tab. DIS-NOR-018; urbana: ✓ Tab.14
+      tracaoReduzidaDaN: 37,
+      tracaoFonte: "tab14",
+      tracaoConfirmada: false,        // rural: estimada (aguarda DIS-NOR-018)
     },
     {
-      // #1/0 CAA (AWG) — DIS-NOR-012 Tab.20: Ø 10,11 mm, ruptura 1.935 daN, 230 A
-      // Tração Tab.14: 173 daN/fase a VB=40 m
+      // 2 AWG CAA (Sparrow) — DIS-NOR-012 Tab.20; tração ESTIMADA (Tab.14 não traz) pela razão tração/ruptura da família
+      codigo: "SPARROW",
+      rotulo: "SPARROW — 2 AWG CAA · S02",
+      material: "CAA",
+      bitola: "2",
+      codNorma: "S02",
+      uso: "existente",
+      nota: "Só manutenção (DIS-NOR-012 Tab.20, nota 2) — não usar em obra nova.",
+      secaoMm2: 39.19,
+      tensaoKv: 15,
+      diametroMm: 8.01,
+      rupturaDaN: 1268,
+      tracaoDaN: { urbana: 113, rural_alto: 154, rural_medio_baixo: 184 },
+      tracaoReduzidaDaN: 46,
+      tracaoFonte: "estimada",
+      tracaoConfirmada: false,        // rural: estimada (aguarda DIS-NOR-018)
+    },
+    {
+      // 1/0 AWG CAA (Raven) — DIS-NOR-012 Tab.20; tração Tab.14 (40 m)
       codigo: "RAVEN",
-      rotulo: "RAVEN — #1/0 CAA (62,4 mm² total) — 15 kV",
+      rotulo: "RAVEN — 1/0 AWG CAA · S1/0",
+      material: "CAA",
+      bitola: "1/0",
+      codNorma: "S1/0",
+      uso: "projeto",
       secaoMm2: 62.44,
       tensaoKv: 15,
       diametroMm: 10.11,
       rupturaDaN: 1935,
       tracaoDaN: { urbana: 173, rural_alto: 235, rural_medio_baixo: 282 },
-      tracaoReduzidaDaN: 85,          // ≈ 25 % de 282
-      tracaoConfirmada: false,        // rural: aguarda DIS-NOR-018; urbana: ✓ Tab.14
+      tracaoReduzidaDaN: 85,
+      tracaoFonte: "tab14",
+      tracaoConfirmada: false,        // rural: estimada (aguarda DIS-NOR-018)
     },
     {
-      // #4/0 CAA (AWG) — DIS-NOR-012 Tab.20: Ø 14,31 mm, ruptura 2.941 daN, 350 A
-      // Tração Tab.14: 347 daN/fase a VB=40 m — CONFIRMADO em Anexo X (3×347=1.041 daN)
+      // 2/0 AWG CAA (Quail) — DIS-NOR-012 Tab.20; tração ESTIMADA (Tab.14 não traz) pela razão tração/ruptura da família
+      codigo: "QUAIL",
+      rotulo: "QUAIL — 2/0 AWG CAA · S2/0",
+      material: "CAA",
+      bitola: "2/0",
+      codNorma: "S2/0",
+      uso: "existente",
+      nota: "Só manutenção (DIS-NOR-012 Tab.20, nota 2) — não usar em obra nova.",
+      secaoMm2: 78.55,
+      tensaoKv: 15,
+      diametroMm: 11.34,
+      rupturaDaN: 2359,
+      tracaoDaN: { urbana: 210, rural_alto: 286, rural_medio_baixo: 342 },
+      tracaoReduzidaDaN: 86,
+      tracaoFonte: "estimada",
+      tracaoConfirmada: false,        // rural: estimada (aguarda DIS-NOR-018)
+    },
+    {
+      // 4/0 AWG CAA (Penguin) — DIS-NOR-012 Tab.20; tração Tab.14 (40 m)
       codigo: "PENGUIN",
-      rotulo: "PENGUIN — #4/0 CAA (125,1 mm² total) — 15 kV",
+      rotulo: "PENGUIN — 4/0 AWG CAA · S4/0",
+      material: "CAA",
+      bitola: "4/0",
+      codNorma: "S4/0",
+      uso: "projeto",
       secaoMm2: 125.1,
       tensaoKv: 15,
       diametroMm: 14.31,
       rupturaDaN: 2941,
       tracaoDaN: { urbana: 347, rural_alto: 472, rural_medio_baixo: 566 },
-      tracaoReduzidaDaN: 142,         // ≈ 25 % de 566 — Anexo X: TR=(20/40)²×1.211≈303 daN (3 fases)→101/fase
-      tracaoConfirmada: false,        // rural: aguarda DIS-NOR-018; urbana: ✓ Tab.14 + Anexo X
+      tracaoReduzidaDaN: 142,
+      tracaoFonte: "tab14",
+      tracaoConfirmada: false,        // rural: estimada (aguarda DIS-NOR-018)
     },
     {
-      // 336.4 MCM CAA — DIS-NOR-012 Tab.20: Ø 18,31 mm, ruptura 6.273 daN, 510 A
-      // Tração Tab.14: 551 daN/fase a VB=40 m
+      // 336,4 MCM CAA (Linnet) — DIS-NOR-012 Tab.20; tração Tab.14 (40 m)
       codigo: "LINNET",
-      rotulo: "LINNET — 336,4 MCM CAA (198,4 mm² total) — 15 kV",
+      rotulo: "LINNET — 336,4 MCM CAA · S336,4",
+      material: "CAA",
+      bitola: "336,4",
+      codNorma: "S336,4",
+      uso: "projeto",
       secaoMm2: 198.4,
       tensaoKv: 15,
       diametroMm: 18.31,
       rupturaDaN: 6273,
       tracaoDaN: { urbana: 551, rural_alto: 749, rural_medio_baixo: 898 },
-      tracaoReduzidaDaN: 225,         // ≈ 25 % de 898
-      tracaoConfirmada: false,        // rural: aguarda DIS-NOR-018; urbana: ✓ Tab.14
+      tracaoReduzidaDaN: 225,
+      tracaoFonte: "tab14",
+      tracaoConfirmada: false,        // rural: estimada (aguarda DIS-NOR-018)
+    },
+    {
+      // 477 MCM CAA (Hawk) — DIS-NOR-012 Tab.20; tração ESTIMADA (Tab.14 não traz) pela razão tração/ruptura da família
+      codigo: "HAWK",
+      rotulo: "HAWK — 477 MCM CAA · S477",
+      material: "CAA",
+      bitola: "477",
+      codNorma: "S477",
+      uso: "projeto",
+      nota: "Tab.14 não traz a tração do 477 — valor estimado.",
+      secaoMm2: 281.1,
+      tensaoKv: 15,
+      diametroMm: 21.8,
+      rupturaDaN: 8673,
+      tracaoDaN: { urbana: 772, rural_alto: 1050, rural_medio_baixo: 1258 },
+      tracaoReduzidaDaN: 314,
+      tracaoFonte: "estimada",
+      tracaoConfirmada: false,        // rural: estimada (aguarda DIS-NOR-018)
+    },
+    {
+      // 2 AWG CA (Iris) — DIS-NOR-012 Tab.21; tração Tab.14 (40 m)
+      codigo: "IRIS",
+      rotulo: "IRIS — 2 AWG CA · A02",
+      material: "CA",
+      bitola: "2",
+      codNorma: "A02",
+      uso: "existente",
+      nota: "CA: exclusivo de rede secundária, vedado em rede primária nova (Tab.21, nota 3). Serve para representar rede existente.",
+      secaoMm2: 33.54,
+      tensaoKv: 15,
+      diametroMm: 7.41,
+      rupturaDaN: 595,
+      tracaoDaN: { urbana: 86, rural_alto: 117, rural_medio_baixo: 140 },
+      tracaoReduzidaDaN: 35,
+      tracaoFonte: "tab14",
+      tracaoConfirmada: false,        // rural: estimada (aguarda DIS-NOR-018)
+    },
+    {
+      // 2/0 AWG CA (Aster) — DIS-NOR-012 Tab.21; tração Tab.14 (40 m)
+      codigo: "ASTER",
+      rotulo: "ASTER — 2/0 AWG CA · A2/0",
+      material: "CA",
+      bitola: "2/0",
+      codNorma: "A2/0",
+      uso: "existente",
+      nota: "CA: exclusivo de rede secundária, vedado em rede primária nova (Tab.21, nota 3). Serve para representar rede existente.",
+      secaoMm2: 67.35,
+      tensaoKv: 15,
+      diametroMm: 10.5,
+      rupturaDaN: 1099,
+      tracaoDaN: { urbana: 173, rural_alto: 235, rural_medio_baixo: 282 },
+      tracaoReduzidaDaN: 70,
+      tracaoFonte: "tab14",
+      tracaoConfirmada: false,        // rural: estimada (aguarda DIS-NOR-018)
+    },
+    {
+      // 4/0 AWG CA (Oxlip) — DIS-NOR-012 Tab.21; tração Tab.14 (40 m)
+      codigo: "OXLIP",
+      rotulo: "OXLIP — 4/0 AWG CA · A4/0",
+      material: "CA",
+      bitola: "4/0",
+      codNorma: "A4/0",
+      uso: "existente",
+      nota: "CA: exclusivo de rede secundária, vedado em rede primária nova (Tab.21, nota 3). Serve para representar rede existente.",
+      secaoMm2: 107.41,
+      tensaoKv: 15,
+      diametroMm: 13.26,
+      rupturaDaN: 1692,
+      tracaoDaN: { urbana: 274, rural_alto: 373, rural_medio_baixo: 447 },
+      tracaoReduzidaDaN: 112,
+      tracaoFonte: "tab14",
+      tracaoConfirmada: false,        // rural: estimada (aguarda DIS-NOR-018)
+    },
+    {
+      // 336,4 MCM CA (Tulip) — DIS-NOR-012 Tab.21; tração Tab.14 (40 m)
+      codigo: "TULIP",
+      rotulo: "TULIP — 336,4 MCM CA · A336,4",
+      material: "CA",
+      bitola: "336,4",
+      codNorma: "A336,4",
+      uso: "existente",
+      nota: "CA: exclusivo de rede secundária, vedado em rede primária nova (Tab.21, nota 3). Serve para representar rede existente.",
+      secaoMm2: 170.48,
+      tensaoKv: 15,
+      diametroMm: 16.9,
+      rupturaDaN: 2697,
+      tracaoDaN: { urbana: 436, rural_alto: 593, rural_medio_baixo: 711 },
+      tracaoReduzidaDaN: 178,
+      tracaoFonte: "tab14",
+      tracaoConfirmada: false,        // rural: estimada (aguarda DIS-NOR-018)
+    },
+    {
+      // 477 MCM CA (Cosmos) — DIS-NOR-012 Tab.21; tração ESTIMADA (Tab.14 não traz) pela razão tração/ruptura da família
+      codigo: "COSMOS",
+      rotulo: "COSMOS — 477 MCM CA · A477",
+      material: "CA",
+      bitola: "477",
+      codNorma: "A477",
+      uso: "existente",
+      nota: "CA: exclusivo de rede secundária, vedado em rede primária nova (Tab.21, nota 3). Tab.14 não traz a tração do 477 — valor estimado.",
+      secaoMm2: 241.15,
+      tensaoKv: 15,
+      diametroMm: 20.1,
+      rupturaDaN: 3701,
+      tracaoDaN: { urbana: 592, rural_alto: 805, rural_medio_baixo: 965 },
+      tracaoReduzidaDaN: 241,
+      tracaoFonte: "estimada",
+      tracaoConfirmada: false,        // rural: estimada (aguarda DIS-NOR-018)
+    },
+    {
+      // 77,47 MCM CAL (Ames) — DIS-NOR-012 Tab.22; tração Tab.14 (40 m)
+      codigo: "AMES",
+      rotulo: "AMES — 77,47 MCM CAL · W077",
+      material: "CAL",
+      bitola: "77,47",
+      codNorma: "W077",
+      uso: "projeto",
+      nota: "Alumínio liga — zona de agressividade salina (item 6.5.6).",
+      secaoMm2: 39.19,
+      tensaoKv: 15,
+      diametroMm: 8.01,
+      rupturaDaN: 1245,
+      tracaoDaN: { urbana: 72, rural_alto: 98, rural_medio_baixo: 117 },
+      tracaoReduzidaDaN: 29,
+      tracaoFonte: "tab14",
+      tracaoConfirmada: false,        // rural: estimada (aguarda DIS-NOR-018)
+    },
+    {
+      // 155,4 MCM CAL (Anaheim) — DIS-NOR-012 Tab.22; tração Tab.14 (40 m)
+      codigo: "ANAHEIM",
+      rotulo: "ANAHEIM — 155,4 MCM CAL · W155",
+      material: "CAL",
+      bitola: "155,4",
+      codNorma: "W155",
+      uso: "projeto",
+      nota: "Alumínio liga — zona de agressividade salina (item 6.5.6).",
+      secaoMm2: 78.55,
+      tensaoKv: 15,
+      diametroMm: 11.34,
+      rupturaDaN: 2391,
+      tracaoDaN: { urbana: 144, rural_alto: 196, rural_medio_baixo: 235 },
+      tracaoReduzidaDaN: 59,
+      tracaoFonte: "tab14",
+      tracaoConfirmada: false,        // rural: estimada (aguarda DIS-NOR-018)
+    },
+    {
+      // 246,9 MCM CAL (Alliance) — DIS-NOR-012 Tab.22; tração Tab.14 (40 m)
+      codigo: "ALLIANCE",
+      rotulo: "ALLIANCE — 246,9 MCM CAL · W246",
+      material: "CAL",
+      bitola: "246,9",
+      codNorma: "W246",
+      uso: "projeto",
+      nota: "Alumínio liga — zona de agressividade salina (item 6.5.6).",
+      secaoMm2: 125.09,
+      tensaoKv: 15,
+      diametroMm: 14.31,
+      rupturaDaN: 3807,
+      tracaoDaN: { urbana: 227, rural_alto: 309, rural_medio_baixo: 370 },
+      tracaoReduzidaDaN: 92,
+      tracaoFonte: "tab14",
+      tracaoConfirmada: false,        // rural: estimada (aguarda DIS-NOR-018)
+    },
+    {
+      // 465,4 MCM CAL (Cairo) — DIS-NOR-012 Tab.22; tração Tab.14 (40 m)
+      codigo: "CAIRO",
+      rotulo: "CAIRO — 465,4 MCM CAL · W465",
+      material: "CAL",
+      bitola: "465,4",
+      codNorma: "W465",
+      uso: "projeto",
+      nota: "Alumínio liga — zona de agressividade salina (item 6.5.6).",
+      secaoMm2: 235.82,
+      tensaoKv: 15,
+      diametroMm: 19.9,
+      rupturaDaN: 6969,
+      tracaoDaN: { urbana: 427, rural_alto: 581, rural_medio_baixo: 696 },
+      tracaoReduzidaDaN: 174,
+      tracaoFonte: "tab14",
+      tracaoConfirmada: false,        // rural: estimada (aguarda DIS-NOR-018)
     },
   ],
 

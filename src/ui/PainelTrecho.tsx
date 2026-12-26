@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Trecho } from "../domain/model";
 import type { PatchTrecho } from "../domain/edicao";
 import { VAO_MAXIMO_M, VAO_MINIMO_M } from "../domain/vaos";
-import { CABOS, CABOS_NUS, CABO_PADRAO, acharCabo } from "../domain/cabos";
+import { CABOS, CABOS_NUS, CABOS_NUS_PROJETO, CABO_PADRAO, acharCabo, rotuloCondutor } from "../domain/cabos";
 
 /** Painel do trecho selecionado: classe elétrica, comprimento do vão, observação. */
 
@@ -92,13 +92,45 @@ export function PainelTrecho({
           <span>Condutor</span>
           <select value={valorCabo} onChange={(e) => onEditar({ tipoCabo: e.target.value || undefined })}>
             <option value="">(não informado)</option>
-            {lista.map((c) => (
-              <option key={c.codigo} value={c.codigo}>
-                {c.rotulo}
-              </option>
-            ))}
+            {tec === "nua"
+              ? (["CAA", "CAL", "CA"] as const).map((mat) => (
+                  <optgroup
+                    key={mat}
+                    label={mat === "CAA" ? "Alumínio com alma de aço (CAA)" : mat === "CAL" ? "Alumínio liga (CAL)" : "Alumínio (CA) — só existente"}
+                  >
+                    {lista.filter((c) => c.material === mat).map((c) => (
+                      <option key={c.codigo} value={c.codigo}>
+                        {c.rotulo}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))
+              : lista.map((c) => (
+                  <option key={c.codigo} value={c.codigo}>
+                    {c.rotulo}
+                  </option>
+                ))}
           </select>
         </label>
+        {valorCabo && (
+          <div className="vao-nota">
+            Aparece na prancha como <strong>{rotuloCondutor(valorCabo, trecho.fases ?? 3)}</strong>
+            {acharCabo(valorCabo).nota ? <> · {acharCabo(valorCabo).nota}</> : null}
+          </div>
+        )}
+        <div className="trecho-fases">
+          <span className="trecho-fases-label">Fases</span>
+          {([1, 2, 3] as const).map((f) => (
+            <button
+              key={f}
+              className={`trecho-fases-btn${(trecho.fases ?? 3) === f ? " ativo" : ""}`}
+              onClick={() => onEditar({ fases: f })}
+              title={f === 1 ? "Monofásico" : f === 2 ? "Bifásico" : "Trifásico"}
+            >
+              {f}
+            </button>
+          ))}
+        </div>
 
         <label className="campo">
           <span>Observação</span>
@@ -173,10 +205,13 @@ export function PainelTrecho({
       <label className="campo">
         <span>Cabo</span>
         <select
-          value={trecho.tipoCabo ?? CABO_PADRAO}
-          onChange={(e) => onEditar({ tipoCabo: e.target.value })}
+          value={tipoRede === "nua" ? (CABOS_NUS_PROJETO.some((c) => c.codigo === trecho.tipoCabo) ? trecho.tipoCabo : "") : (trecho.tipoCabo ?? CABO_PADRAO)}
+          onChange={(e) => e.target.value && onEditar({ tipoCabo: e.target.value })}
         >
-          {CABOS.map((c) => (
+          {tipoRede === "nua" && !CABOS_NUS_PROJETO.some((c) => c.codigo === trecho.tipoCabo) && (
+            <option value="">(escolher o condutor)</option>
+          )}
+          {(tipoRede === "nua" ? CABOS_NUS_PROJETO : CABOS).map((c) => (
             <option key={c.codigo} value={c.codigo}>
               {c.rotulo}
             </option>

@@ -31,7 +31,7 @@ import { acharPoste } from "../domain/postes-catalogo";
 import { baixar } from "../io/exportar";
 import { distanciaM } from "../domain/vaos";
 import { espacadoresDoVao } from "../domain/materiais";
-import { PACK_ELEKTRO } from "../packs/elektro";
+import { rotuloCondutor, ehCaboNu } from "../domain/cabos";
 import { textoOblongoTrafo, quebrarLinhasOblongo, textoEquipamentosPoste, qtdAutoEquip } from "../domain/trafo-catalogo";
 
 /**
@@ -925,11 +925,10 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                 );
               })}
 
-            {/* Rótulos de trechos: cabo + espaçadores + distância, alinhados ao trecho */}
+            {/* Rótulos de trechos: condutor (+ espaçadores e distância na rede nova), alinhados ao trecho */}
             {bbox && mostrarTrechos &&
               projeto.trechos.map((t) => {
                 if (!t.dePontoId || !t.aPontoId) return null;
-                if (trechoEhExistente(t, porId)) return null; // sem rótulo de cabo/espaçadores na rede existente
                 const de = porId.get(t.dePontoId);
                 const a = porId.get(t.aPontoId);
                 if (!de || !a) return null;
@@ -937,6 +936,18 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                 if (distM < 1) return null;
                 const [ax2, ay2] = toSvg(de.wgs84);
                 const [bx2, by2] = toSvg(a.wgs84);
+                const fases = t.fases ?? 3;
+                // Rede EXISTENTE: só o texto do condutor (se informado), sem pílula — DIS-NOR-012 Anexo VIII.
+                if (trechoEhExistente(t, porId)) {
+                  if (!t.tipoCabo) return null;
+                  return (
+                    <TrechoTextoExistente
+                      key={`tv-${t.id}`}
+                      ax={ax2} ay={ay2} bx={bx2} by={by2}
+                      texto={rotuloCondutor(t.tipoCabo, fases)}
+                    />
+                  );
+                }
                 const nEsp = espacadoresDoVao(distM);
                 const cabo = t.tipoCabo ?? "A35P";
                 return (
@@ -944,6 +955,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                     key={`tv-${t.id}`}
                     ax={ax2} ay={ay2} bx={bx2} by={by2}
                     cabo={cabo}
+                    fases={fases}
                     distM={Math.round(distM)}
                     nEsp={nEsp}
                   />
@@ -1025,30 +1037,43 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                 const itensEq: { key: "ch" | "pr" | "at"; nome: NomeSimbolo; z: string; zOff: number; defGraus: number }[] = [];
                 if (eqp?.ch) itensEq.push({ key: "ch", nome: "CHAVE_FUSIVEL_INSTALAR", z: eqp.chSpec ?? "15K", zOff: 4.4, defGraus: -45 });
                 if (eqp?.pr) itensEq.push({ key: "pr", nome: "PARARAIOS_INSTALAR", z: eqp.prSpec ?? "12K", zOff: 3.1, defGraus: 45 });
-                if (eqp?.at) itensEq.push({ key: "at", nome: "ATERRAMENTO_INSTALAR", z: "", zOff: 0, defGraus: 90 });
-                // Direção LIVRE do ramo (trafo/equipamentos): a que mais se afasta das linhas ligadas ao
-                // poste e do balão. O projetista gira o trafo em passos de 90° clicando nele.
-                const angViz: number[] = [];
+                // O símbolo do para-raios já contém o aterramento (norma p.82): só desenha o aterramento
+                // à parte quando NÃO há para-raios (ex.: aterramento de cordoalha).
+                if (eqp?.at && !eqp?.pr) itensEq.push({ key: "at", nome: "ATERRAMENTO_INSTALAR", z: "", zOff: 0, defGraus: 45 });
+                // Eixo do ramo (trafo/equipamentos): PERPENDICULAR a um dos trechos ligados ao poste
+                // (como na norma). Entre os dois lados escolhe o mais livre: longe dos outros trechos,
+                // do balão e do texto do condutor. Clicar no trafo inverte o lado.
+                const vizinhos: { ang: number; rotulo: boolean }[] = [];
                 if (trafo || itensEq.length > 0) {
                   for (const t of projeto.trechos) {
                     const vizId = t.dePontoId === p.id ? t.aPontoId : t.aPontoId === p.id ? t.dePontoId : null;
                     const viz = vizId ? porId.get(vizId) : undefined;
                     if (!viz) continue;
                     const [vx, vy] = toSvg(viz.wgs84);
-                    if (Math.hypot(vx - x, vy - y) > 0.01) angViz.push((Math.atan2(vy - y, vx - x) * 180) / Math.PI);
+                    if (Math.hypot(vx - x, vy - y) < 0.01) continue;
+                    const temRotulo = trechoEhExistente(t, porId) ? !!t.tipoCabo : true;
+                    vizinhos.push({ ang: (Math.atan2(vy - y, vx - x) * 180) / Math.PI, rotulo: temRotulo });
                   }
                 }
                 const difAng = (a1: number, a2: number) => Math.abs(((a1 - a2 + 540) % 360) - 180);
                 const angBalao = [-45, -135, 45, 135][(((p.balaoPos ?? 0) % 4) + 4) % 4];
-                let angLivre = 90, melhor = -1;
-                for (let c = 0; c < 360; c += 15) {
-                  const ang = c - 180;
-                  const dViz = angViz.length ? Math.min(...angViz.map((v) => difAng(ang, v))) : 180;
-                  const sc = Math.min(dViz, difAng(ang, angBalao));
-                  if (sc > melhor + 1e-9) { melhor = sc; angLivre = ang; }
+                const candidatos = vizinhos.length ? vizinhos.flatMap((v) => [v.ang + 90, v.ang - 90]) : [90, -90];
+                let angLivre = candidatos[0], melhor = -Infinity;
+                for (const c of candidatos) {
+                  const dViz = vizinhos.length ? Math.min(...vizinhos.map((v) => difAng(c, v.ang))) : 180;
+                  let sc = Math.min(dViz, difAng(c, angBalao));
+                  // texto do condutor fica do lado "de cima" do trecho (referencial girado): evita esse lado
+                  for (const v of vizinhos) {
+                    if (!v.rotulo) continue;
+                    let al = v.ang; while (al > 90) al -= 180; while (al <= -90) al += 180;
+                    const nx = Math.sin((al * Math.PI) / 180), ny = -Math.cos((al * Math.PI) / 180);
+                    const cr = (c * Math.PI) / 180;
+                    if (Math.cos(cr) * nx + Math.sin(cr) * ny > 0.3) sc -= 35;
+                  }
+                  if (sc > melhor + 1e-9) { melhor = sc; angLivre = c; }
                 }
                 const giroTrafo = p.trafoGiro ?? 0;
-                const angRamo = ((angLivre + giroTrafo * 90) * Math.PI) / 180;
+                const angRamo = ((angLivre + (giroTrafo % 2) * 180) * Math.PI) / 180;
                 const psx = Math.cos(angRamo), psy = Math.sin(angRamo);
                 const E_T = 3;                       // escala do símbolo do trafo (mm por unidade)
                 const D_T = 2 + 2 * E_T + 4;         // centro do triângulo a D_T do centro do poste
@@ -1066,12 +1091,12 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                          BASE paralela à rede, 8 mm na perpendicular (lado sul/baixo).
                          Metade ESQ branca / DIR preta. Círculo do poste por cima. */
                       <>
-                        {/* Haste do poste ao trafo + triângulo (norma pág. 89). Clique no triângulo: inverte o lado. */}
+                        {/* Haste do poste ao trafo + triângulo (norma pág. 89). Clique no triângulo: inverte o lado (sempre perpendicular à rede). */}
                         <g
-                          onClick={() => onEditarPonto?.(p.id, { trafoGiro: (giroTrafo + 1) % 4 })}
+                          onClick={() => onEditarPonto?.(p.id, { trafoGiro: (giroTrafo + 1) % 2 })}
                           style={{ cursor: "pointer" }}
                         >
-                          <title>Clique: girar o transformador 90°</title>
+                          <title>Clique: inverter o lado do transformador</title>
                           <line x1={x + psx * 2} y1={y + psy * 2} x2={stemFimX} y2={stemFimY} stroke="#000" strokeWidth={0.4} />
                           <SimboloSvg nome="TRAFO_INSTALAR" x={trCx} y={trCy} e={E_T} sw={0.4} rot={trRot} />
                         </g>
@@ -1159,7 +1184,8 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                           {/* alça de arrasto (invisível no PDF/DXF) */}
                           <circle
                             data-sem-dxf="1"
-                            cx={ex} cy={ey} r={3}
+                            className="eq-alca"
+                            cx={ex} cy={ey} r={3.4}
                             fill="rgba(0,0,0,0)" stroke="none"
                             style={{ cursor: "move" }}
                             onPointerDown={(ev) => iniciarArrasto(ev, p.id, it.key, x, y, p.posEquip)}
@@ -1177,7 +1203,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
 
                     {/* Esforço (se habilitado) */}
                     {mostraEsf && (
-                      <text data-camada="MF_ESFORCO" x={trafo ? x - psx * 5.5 : x + 1.6} y={trafo ? y - psy * 5.5 + 0.7 : y + 4} fontSize={2} fill="#333" textAnchor={trafo ? "middle" : "start"}>
+                      <text data-camada="MF_ESFORCO" x={trafo ? x - psx * 3.4 : x + 1.6} y={trafo ? y - psy * 3.4 + 0.7 + (psy < -0.3 ? 1.6 : 0) : y + 4} fontSize={2} fill="#333" textAnchor={trafo ? (psx < -0.3 ? "start" : psx > 0.3 ? "end" : "middle") : "start"}>
                         {Math.round(e!.esforcoDaN)} daN
                       </text>
                     )}
@@ -1570,10 +1596,10 @@ function BalaoPosto({
  * - Distância em metros + contagem de espaçadores abaixo da linha
  */
 function TrechoVao({
-  ax, ay, bx, by, cabo, distM, nEsp,
+  ax, ay, bx, by, cabo, fases, distM, nEsp,
 }: {
   ax: number; ay: number; bx: number; by: number;
-  cabo: string; distM: number; nEsp: number;
+  cabo: string; fases: 1 | 2 | 3; distM: number; nEsp: number;
 }) {
   const mx = (ax + bx) / 2;
   const my = (ay + by) / 2;
@@ -1582,13 +1608,9 @@ function TrechoVao({
   if (angle > 90) angle -= 180;
   if (angle < -90) angle += 180;
 
-  // Label do cabo: "3xCOD(cordoalha) - tensão kV" — usa diâmetro da cordoalha
-  const entry = PACK_ELEKTRO.cabos.find((c) => c.codigo === cabo);
-  const diam = entry?.cordoalhaDiametroMm
-    ? entry.cordoalhaDiametroMm.toFixed(2).replace(".", ",")
-    : entry?.diametroMm.toFixed(2).replace(".", ",") ?? "?";
-  const tensao = entry ? entry.tensaoKv : 15;
-  const cableLabel = `3x${cabo}(${diam}) - ${tensao} kV`;
+  // Label do condutor: "3xA35P(7,94) - 15 kV" (coberto) ou "3xS04 - 13,8 kV" (nu)
+  const cableLabel = rotuloCondutor(cabo, fases);
+  const nu = ehCaboNu(cabo);
 
   const bw = Math.max(cableLabel.length * 1.1 + 2, 14);
   const bh = 3.2;
@@ -1610,12 +1632,28 @@ function TrechoVao({
         {cableLabel}
       </text>
 
-      {/* Distância e espaçadores: abaixo da linha, próximo (offset 2 mm) */}
+      {/* Distância (e espaçadores, só na rede compacta): abaixo da linha */}
       <text x={mx} y={my + 3.5}
         fontSize={1.7} textAnchor="middle"
         fill="#444" fontFamily="Arial, sans-serif"
       >
-        {distM} m  ({nEsp} espaçadores)
+        {nu ? `${distM} m` : `${distM} m  (${nEsp} espaçadores)`}
+      </text>
+    </g>
+  );
+}
+
+/** Rede EXISTENTE: descrição do condutor ao longo do trecho, texto simples (sem pílula) — norma p.79/94. */
+function TrechoTextoExistente({ ax, ay, bx, by, texto }: { ax: number; ay: number; bx: number; by: number; texto: string }) {
+  const mx = (ax + bx) / 2;
+  const my = (ay + by) / 2;
+  let angle = (Math.atan2(by - ay, bx - ax) * 180) / Math.PI;
+  if (angle > 90) angle -= 180;
+  if (angle < -90) angle += 180;
+  return (
+    <g data-camada="MF_TEXTO_EXISTENTE" transform={`rotate(${angle}, ${mx}, ${my})`}>
+      <text x={mx} y={my - 1.6} fontSize={2} textAnchor="middle" fill="#000" fontFamily="Arial, sans-serif">
+        {texto}
       </text>
     </g>
   );

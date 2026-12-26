@@ -2824,3 +2824,14 @@ body {
   background: rgba(192, 57, 43, 0.08);
   border-color: #c0392b;
 }
+
+/* Alça de reposicionamento dos equipamentos na prancha (só na tela; não vai para PDF/DXF) */
+.eq-alca:hover {
+  fill: rgba(25, 118, 210, 0.14);
+  stroke: #1976d2;
+  stroke-width: 0.3;
+  stroke-dasharray: 1 0.8;
+}
+@media print {
+  .eq-alca { display: none; }
+}

@@ -88,3 +88,34 @@ describe("herança de cabo ao ligar", () => {
     expect(p2.trechos.find((t) => t.id === id)!.tipoCabo).toBeUndefined();
   });
 });
+
+describe("cabos nus padronizados (DIS-NOR-012 Tab.20–22, 43–44)", () => {
+  it("rótulo do condutor segue a convenção da norma", async () => {
+    const { rotuloCondutor } = await import("./cabos");
+    expect(rotuloCondutor("SWAN", 3)).toBe("3xS04 - 13,8 kV");
+    expect(rotuloCondutor("PENGUIN", 2)).toBe("2xS4/0 - 13,8 kV");
+    expect(rotuloCondutor("OXLIP")).toBe("3xA4/0 - 13,8 kV");
+    expect(rotuloCondutor("IRIS")).toBe("3xA02 - 13,8 kV");
+    expect(rotuloCondutor("ANAHEIM")).toBe("3xW155 - 13,8 kV");
+    expect(rotuloCondutor("A35P")).toBe("3xA35P(7,94) - 15 kV");
+  });
+
+  it("catálogo tem os 16 condutores e códigos únicos", async () => {
+    const { CABOS_NUS, CABOS_NUS_PROJETO } = await import("./cabos");
+    expect(CABOS_NUS.length).toBe(16);
+    expect(new Set(CABOS_NUS.map((c) => c.codigo)).size).toBe(16);
+    expect(new Set(CABOS_NUS.map((c) => c.codNorma)).size).toBe(16);
+    // CA (só secundária) e CAA de manutenção não entram em obra nova
+    expect(CABOS_NUS_PROJETO.some((c) => c.material === "CA")).toBe(false);
+    expect(CABOS_NUS_PROJETO.some((c) => c.codigo === "SPARROW" || c.codigo === "QUAIL")).toBe(false);
+    expect(CABOS_NUS_PROJETO.some((c) => c.codigo === "PENGUIN")).toBe(true);
+  });
+
+  it("acharCabo encontra cabo nu (não cai no A35P) e tração urbana vem da Tab.14", async () => {
+    const { acharCabo } = await import("./cabos");
+    expect(acharCabo("PENGUIN").codigo).toBe("PENGUIN");
+    expect(acharCabo("PENGUIN").tracaoDaN.urbana).toBe(347);
+    expect(acharCabo("ASTER").tracaoDaN.urbana).toBe(173);
+    expect(acharCabo("CAIRO").tracaoDaN.urbana).toBe(427);
+  });
+});

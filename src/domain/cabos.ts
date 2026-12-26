@@ -7,7 +7,7 @@
  * ⚠️ Os dados vêm do PACK_ELEKTRO (fonte única). Editar os valores = editar o
  * pack em `packs/elektro.ts`. Ver `claude/markfield-arquitetura-motor.md`.
  */
-import { PACK_ELEKTRO } from "../packs/elektro";
+import { PACK_ELEKTRO, type CaboEntry } from "../packs/elektro";
 
 /** Condição de vento/zona — escolhe a coluna da tabela de tração. */
 export type CondicaoVento = "urbana" | "rural_alto" | "rural_medio_baixo";
@@ -21,27 +21,8 @@ export const ROTULO_CONDICAO: Record<CondicaoVento, string> = {
 /** Condição de vento padrão do piloto — vem do pack da distribuidora. */
 export const CONDICAO_PADRAO: CondicaoVento = PACK_ELEKTRO.normas.condicaoPadrao;
 
-export interface Cabo {
-  /** Código no sistema (ex.: "A35P"). */
-  codigo: string;
-  /** Rótulo legível (ex.: "A35P — 35 mm² coberto 15 kV"). */
-  rotulo: string;
-  secaoMm2: number;
-  tensaoKv: number;
-  /** Diâmetro nominal (mm) — DIS-NOR-013 Anexo I Tab.2. */
-  diametroMm: number;
-  /** Carga de ruptura do condutor (daN). */
-  rupturaDaN: number;
-  /** Tração de projeto H (daN) por condição, vão de referência 50 m (Tab.7–9). */
-  tracaoDaN: Record<CondicaoVento, number>;
-  /**
-   * Tração REDUZIDA (daN) para vão "frouxo" de transferência de esforço (E-05):
-   * ~30% da tração de projeto rural média — provisório, a confirmar.
-   */
-  tracaoReduzidaDaN: number;
-  /** As trações foram confirmadas contra a norma? (só A35P por ora). */
-  tracaoConfirmada: boolean;
-}
+/** Cabo do catálogo (compacto ou nu) — ver `CaboEntry` no pack da distribuidora. */
+export type Cabo = CaboEntry;
 
 /** Cabo padrão do piloto — vem do pack da distribuidora. */
 export const CABO_PADRAO: string = PACK_ELEKTRO.normas.caboPadrao;
@@ -52,10 +33,36 @@ export const CABOS: Cabo[] = PACK_ELEKTRO.cabos;
 /** Catálogo de condutores nus (rede rural) — fonte: PACK_ELEKTRO (DIS-NOR-018). */
 export const CABOS_NUS: Cabo[] = PACK_ELEKTRO.cabosNus ?? [];
 
-/** Acha um cabo pelo código; cai no padrão quando ausente/desconhecido. */
+/** Nus que podem ser PROPOSTOS em obra nova (norma: CAA padronizados + CAL em zona salina). */
+export const CABOS_NUS_PROJETO: Cabo[] = CABOS_NUS.filter((c) => c.uso !== "existente");
+
+/** Tensão nominal da rede primária no rótulo do condutor (DIS-NOR-012 Anexo VIII: "3xS04 - 13,8 kV"). */
+export const TENSAO_NOMINAL_REDE_KV = 13.8;
+
+/** Acha um cabo (compacto ou nu) pelo código; cai no padrão quando ausente/desconhecido. */
 export function acharCabo(codigo?: string): Cabo {
-  const c = codigo ? CABOS.find((x) => x.codigo === codigo) : undefined;
+  const c = codigo ? (CABOS.find((x) => x.codigo === codigo) ?? CABOS_NUS.find((x) => x.codigo === codigo)) : undefined;
   return c ?? CABOS.find((x) => x.codigo === CABO_PADRAO) ?? CABOS[0];
+}
+
+/** O código existe no catálogo de cabos NUS? */
+export function ehCaboNu(codigo?: string): boolean {
+  return !!codigo && CABOS_NUS.some((x) => x.codigo === codigo);
+}
+
+/**
+ * Texto do condutor no desenho (DIS-NOR-012 Anexo VIII, p.79–81):
+ * nº de fases + material/bitola + tensão. Ex.: "3xS04 - 13,8 kV" (nu), "3xA35P(7,94) - 15 kV" (coberto).
+ */
+export function rotuloCondutor(codigo: string | undefined, fases: 1 | 2 | 3 = 3): string {
+  const nu = codigo ? CABOS_NUS.find((x) => x.codigo === codigo) : undefined;
+  if (nu?.codNorma) return `${fases}x${nu.codNorma} - ${String(TENSAO_NOMINAL_REDE_KV).replace(".", ",")} kV`;
+  const cod = codigo ?? CABO_PADRAO;
+  const e = CABOS.find((c) => c.codigo === cod);
+  const diam = e?.cordoalhaDiametroMm
+    ? e.cordoalhaDiametroMm.toFixed(2).replace(".", ",")
+    : e?.diametroMm.toFixed(2).replace(".", ",") ?? "?";
+  return `${fases}x${cod}(${diam}) - ${e ? e.tensaoKv : 15} kV`;
 }
 
 /** Tração de projeto H (daN) de um cabo na condição dada. */
