@@ -976,8 +976,18 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
 
                 // Direção da rede no poste (para rotacionar triângulo do trafo)
                 // Soma vetorial das direções de todos os trechos conectados.
+                // Equipamentos de proteção/manobra do poste (norma pág. 82/83/96): símbolos ao lado, ligados por traço.
+                const eqp = trafo && p.trafo
+                  ? { pr: p.trafo.paraRaio, prSpec: p.trafo.paraRaioSpec, ch: p.trafo.chaveFusivel, chSpec: p.trafo.chaveFusivelSpec, at: p.trafo.aterramento }
+                  : p.equipamentos
+                    ? { pr: p.equipamentos.paraRaio, prSpec: p.equipamentos.paraRaioSpec, ch: p.equipamentos.chaveFusivel, chSpec: p.equipamentos.chaveFusivelSpec, at: p.equipamentos.aterramento }
+                    : null;
+                const itensEq: { nome: NomeSimbolo; z: string }[] = [];
+                if (eqp?.ch) itensEq.push({ nome: "CHAVE_FUSIVEL_INSTALAR", z: eqp.chSpec ?? "15K" });
+                if (eqp?.pr) itensEq.push({ nome: "PARARAIOS_INSTALAR", z: eqp.prSpec ?? "12K" });
+                if (eqp?.at) itensEq.push({ nome: "ATERRAMENTO_INSTALAR", z: "" });
                 let txUx = 1, txUy = 0;
-                if (trafo) {
+                if (trafo || itensEq.length > 0) {
                   let sumDx = 0, sumDy = 0;
                   for (const t of projeto.trechos) {
                     const vizId = t.dePontoId === p.id ? t.aPontoId
@@ -1068,6 +1078,24 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                         }
                       />
                     )}
+
+                    {/* Equipamentos (chave-fusível, para-raios, aterramento) */}
+                    {itensEq.map((it, k) => {
+                      // Lado oposto ao do triângulo (trafo) ou ao do balão, em linha ao longo da rede.
+                      const lado = trafo ? -1 : (pos === 0 || pos === 1 ? 1 : -1);
+                      const along = (k - (itensEq.length - 1) / 2) * 9;
+                      const ix = x + lado * txPx * 8 + txUx * along;
+                      const iy = y + lado * txPy * 8 + txUy * along;
+                      return (
+                        <g key={`eq-${k}`} data-camada="MF_EQUIPAMENTO">
+                          <line x1={x} y1={y} x2={ix} y2={iy} stroke="#000" strokeWidth={0.25} />
+                          <SimboloSvg nome={it.nome} x={ix} y={iy} e={1.9} sw={0.3} />
+                          {it.z && (
+                            <text x={ix + 3.2} y={iy - 1.6} fontSize={1.8} fill="#000">{it.z}</text>
+                          )}
+                        </g>
+                      );
+                    })}
 
                     {/* Esforço (se habilitado) */}
                     {mostraEsf && (
@@ -1172,36 +1200,39 @@ function PainelDireito({
           ["Poste duplo T", "POSTE_DT_INSTALAR", "POSTE_DT_EXIST"],
           ["Poste madeira", "POSTE_MAD_INSTALAR", "POSTE_MAD_EXIST"],
           ["Transformador", "TRAFO_INSTALAR", "TRAFO_EXIST"],
+          ["Chave-fusível", "CHAVE_FUSIVEL_INSTALAR", "CHAVE_FUSIVEL_EXIST"],
+          ["Para-raios", "PARARAIOS_INSTALAR", "PARARAIOS_EXIST"],
+          ["Aterramento", "ATERRAMENTO_INSTALAR", "ATERRAMENTO_EXIST"],
         ] as [string, NomeSimbolo, NomeSimbolo][]).map(([rot, ins, ex], i) => (
           <g key={rot} transform={`translate(0, ${5 + i * 6})`}>
             <text x={0} y={0.6} fontSize={1.8} fill="#000">{rot}</text>
-            <SimboloSvg nome={ins} x={w - 20} y={0} e={1.3} sw={0.3} />
-            <SimboloSvg nome={ex} x={w - 9} y={0} e={1.3} sw={0.3} />
+            <SimboloSvg nome={ins} x={w - 20} y={0} e={1.15} sw={0.28} />
+            <SimboloSvg nome={ex} x={w - 9} y={0} e={1.15} sw={0.28} />
           </g>
         ))}
-        <SimbLinha dy={31} label="Condutor a instalar">
+        <SimbLinha dy={49} label="Condutor a instalar">
           <line x1={-0.5} y1={-0.8} x2={2.5} y2={-0.8} stroke="#000" strokeWidth={0.5} strokeDasharray="3 2" />
         </SimbLinha>
-        <SimbLinha dy={36} label="Tr. reduzida (a instalar)">
+        <SimbLinha dy={54} label="Tr. reduzida (a instalar)">
           <line x1={-0.5} y1={-0.8} x2={2.5} y2={-0.8} stroke="#000" strokeWidth={0.5} strokeDasharray="1.5 1.5" />
         </SimbLinha>
-        <SimbLinha dy={41} label="Condutor existente">
+        <SimbLinha dy={59} label="Condutor existente">
           <line x1={-0.5} y1={-0.8} x2={2.5} y2={-0.8} stroke="#000" strokeWidth={0.3} />
         </SimbLinha>
-        <SimbLinha dy={46} label="Estai proposto">
+        <SimbLinha dy={64} label="Estai proposto">
           <line x1={-0.5} y1={-0.5} x2={2} y2={-0.5} stroke="#000" strokeWidth={0.35} strokeDasharray="1.5 0.8" />
           <path d={`M 2 ${-0.5-0.8} A 0.8 0.8 0 0 0 2 ${-0.5+0.8}`} fill="none" stroke="#000" strokeWidth={0.35} />
         </SimbLinha>
       </g>
-      <text x={x + 3} y={by + 66} fontSize={1.8} fill="#888">
+      <text x={x + 3} y={by + 84} fontSize={1.8} fill="#888">
         DIS-NOR-012 rev.08 · Anexo VIII
       </text>
 
       {/* Quadro de materiais */}
-      <text x={x + 3} y={by + 74} fontSize={2.8} fill="#000">
+      <text x={x + 3} y={by + 92} fontSize={2.8} fill="#000">
         Materiais
       </text>
-      <g transform={`translate(${x + 3}, ${by + 78})`}>
+      <g transform={`translate(${x + 3}, ${by + 96})`}>
         {materiais ? (
           <QuadroMateriais w={w - 6} materiais={materiais} />
         ) : (

@@ -26,7 +26,11 @@ export type NomeSimbolo =
   | "TRAFO_EXIST"
   | "TRAFO_INSTALAR"
   | "CHAVE_FUSIVEL_EXIST"
-  | "CHAVE_FUSIVEL_INSTALAR";
+  | "CHAVE_FUSIVEL_INSTALAR"
+  | "PARARAIOS_EXIST"
+  | "PARARAIOS_INSTALAR"
+  | "ATERRAMENTO_EXIST"
+  | "ATERRAMENTO_INSTALAR";
 
 /** Metade direita de um disco (polígono convexo), para o preenchimento "a instalar". */
 function meioDisco(r: number, n = 18): Pt[] {
@@ -43,14 +47,71 @@ const PERFIL_I: Pt[] = [
   [1, 1], [-1, 1], [-1, 0.65], [-0.3, 0.65], [-0.3, -0.65], [-1, -0.65],
 ];
 
-function sCurva(): Pt[] {
+/** Meio disco (convexo) com centro `c`, raio `r`, abaulado na direção `dirDeg`. */
+function meioDiscoEm(c: Pt, r: number, dirDeg: number, n = 14): Pt[] {
   const pts: Pt[] = [];
-  for (let i = 0; i <= 16; i++) {
-    const x = -1 + (2 * i) / 16;
-    pts.push([x, -0.55 * Math.sin(Math.PI * x)]);
+  const a0 = ((dirDeg - 90) * Math.PI) / 180;
+  for (let i = 0; i <= n; i++) {
+    const a = a0 + (Math.PI * i) / n;
+    pts.push([c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)]);
   }
   return pts;
 }
+
+function discoCheio(c: Pt, r: number, n = 12): Pt[] {
+  const pts: Pt[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = (2 * Math.PI * i) / n;
+    pts.push([c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)]);
+  }
+  return pts;
+}
+
+/** Arco "(" aberto para a direita, centro `c`, raio `r`. */
+function arcoParenteses(c: Pt, r: number): Pt[] {
+  const pts: Pt[] = [];
+  for (let i = 0; i <= 8; i++) {
+    const a = ((110 + (140 * i) / 8) * Math.PI) / 180;
+    pts.push([c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)]);
+  }
+  return pts;
+}
+
+/**
+ * Chave-fusível, abertura com carga (norma pág. 83): "S" feito de dois meio-discos
+ * pretos em lados opostos de uma lâmina inclinada; à direita um pequeno ")-".
+ */
+const TETA = 27;
+const chaveGlifo: Prim[] = (() => {
+  const d: Pt = [Math.cos((TETA * Math.PI) / 180), Math.sin((TETA * Math.PI) / 180)];
+  const L = 0.95;
+  const p0: Pt = [-L * d[0], -L * d[1]];
+  const p1: Pt = [L * d[0], L * d[1]];
+  const c1: Pt = [p0[0] / 2, p0[1] / 2];
+  const c2: Pt = [p1[0] / 2, p1[1] / 2];
+  const r = L / 2;
+  return [
+    { k: "f", pts: meioDiscoEm(c1, r, TETA - 90) },
+    { k: "f", pts: meioDiscoEm(c2, r, TETA + 90) },
+    { k: "l", a: p0, b: p1 },
+  ];
+})();
+const chaveParen: Prim[] = [
+  { k: "p", pts: arcoParenteses([1.55, -0.45], 0.45), fechada: false },
+  { k: "l", a: [1.55, -0.45], b: [2.5, -0.45] },
+];
+
+/** Barras de terra decrescentes (símbolo de aterramento / pé do para-raios). */
+function barrasTerra(x0: number): Prim[] {
+  const alt = [0.9, 0.65, 0.4, 0.2];
+  return alt.map((h, i) => ({ k: "l", a: [x0 + i * 0.32, -h], b: [x0 + i * 0.32, h] }) as Prim);
+}
+const aterrGlifo: Prim[] = barrasTerra(-0.5);
+const praioGlifo: Prim[] = [
+  { k: "f", pts: discoCheio([-1.0, 0], 0.22) },
+  { k: "f", pts: discoCheio([-0.5, 0], 0.22) },
+  ...barrasTerra(0.0),
+];
 
 const circExist: Prim[] = [
   { k: "c", r: 1 },
@@ -62,11 +123,6 @@ const triExist: Prim[] = [
   { k: "p", pts: [[-1.1, 1.2], [1.1, 1.2], [0, -1]], fechada: true },
   { k: "l", a: [0, -1], b: [0, -2] },
 ];
-const chaveExist: Prim[] = [
-  { k: "p", pts: sCurva(), fechada: false },
-  { k: "l", a: [1, 0], b: [1.7, -0.5] },
-];
-
 export const SIMBOLOS: Record<NomeSimbolo, Prim[]> = {
   POSTE_CIRC_EXIST: circExist,
   POSTE_CIRC_INSTALAR: [...circExist, { k: "f", pts: meioDisco(0.98) }],
@@ -81,8 +137,12 @@ export const SIMBOLOS: Record<NomeSimbolo, Prim[]> = {
   ],
   TRAFO_EXIST: triExist,
   TRAFO_INSTALAR: [...triExist, { k: "f", pts: [[0, 1.2], [1.1, 1.2], [0, -1]] }],
-  CHAVE_FUSIVEL_EXIST: chaveExist,
-  CHAVE_FUSIVEL_INSTALAR: [{ k: "c", r: 1.5 }, { k: "p", pts: sCurva(), fechada: false }],
+  CHAVE_FUSIVEL_EXIST: [...chaveGlifo, ...chaveParen],
+  CHAVE_FUSIVEL_INSTALAR: [{ k: "c", r: 1.6, cx: 0.2 }, ...chaveGlifo, { k: "p", pts: arcoParenteses([1.15, -0.4], 0.4), fechada: false }],
+  ATERRAMENTO_EXIST: aterrGlifo,
+  ATERRAMENTO_INSTALAR: [{ k: "c", r: 1.4, cx: 0.1 }, ...aterrGlifo],
+  PARARAIOS_EXIST: praioGlifo,
+  PARARAIOS_INSTALAR: [{ k: "c", r: 1.55, cx: -0.1 }, ...praioGlifo],
 };
 
 /** Qual símbolo da norma representa cada tipo de ponto (undefined = sem símbolo próprio). */
