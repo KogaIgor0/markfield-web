@@ -59,7 +59,28 @@ export interface EstaiResolvido {
   ate: LatLng;
 }
 
+/** Uma lança (vão) que puxa o poste — insumo da memória de cálculo. */
+export interface LancaCalculo {
+  /** Id do poste vizinho. */
+  vizId: string;
+  /** Azimute (°, 0=N, horário) do poste ao vizinho — sentido do puxão. */
+  azimute: number;
+  /** Distância (m) ao vizinho. */
+  distM: number;
+  /** Código do cabo do trecho (ex.: "S4/0", "A35P"). */
+  cabo: string;
+  /** Vão de tração reduzida (E-05)? */
+  reduzida: boolean;
+  /** Tração H usada (daN). */
+  H: number;
+}
+
 export interface EsforcoPoste {
+  /** Lanças que chegam ao poste (memória de cálculo). */
+  lancas?: LancaCalculo[];
+  /** Componentes da resultante: Rx = leste (+), Ry = norte (+), em daN. */
+  rx?: number;
+  ry?: number;
   /** Esforço resultante R (daN). */
   esforcoDaN: number;
   /** Capacidade nominal considerada (daN). */
@@ -114,6 +135,8 @@ export interface RedeEsforcos {
 interface Lanca {
   viz: string;
   H: number;
+  cabo: string;
+  reduzida: boolean;
 }
 
 /**
@@ -189,8 +212,10 @@ export function modelarEsforcos(projeto: Projeto, opcoes: OpcoesEsforco = {}): R
       const H = t.tracaoReduzida
         ? acharCabo(t.tipoCabo).tracaoReduzidaDaN
         : tracaoDoCabo(t.tipoCabo, condicao);
-      adjH.get(t.dePontoId)!.push({ viz: t.aPontoId, H });
-      adjH.get(t.aPontoId)!.push({ viz: t.dePontoId, H });
+      const cabo = t.tipoCabo ?? CABO_PADRAO;
+      const reduzida = Boolean(t.tracaoReduzida);
+      adjH.get(t.dePontoId)!.push({ viz: t.aPontoId, H, cabo, reduzida });
+      adjH.get(t.aPontoId)!.push({ viz: t.dePontoId, H, cabo, reduzida });
     }
   }
 
@@ -244,7 +269,31 @@ export function modelarEsforcos(projeto: Projeto, opcoes: OpcoesEsforco = {}): R
       else pendentes++;
     }
 
+    // Lanças detalhadas (memória de cálculo): azimute, vão, cabo e H de cada uma.
+    const lancas: LancaCalculo[] = [];
+    {
+      const o = porId.get(p.id)!;
+      for (const l of adjH.get(p.id) ?? []) {
+        const v = porId.get(l.viz);
+        if (!v) continue;
+        const dx = v.easting - o.easting, dy = v.northing - o.northing;
+        const d = Math.hypot(dx, dy);
+        if (d <= 0) continue;
+        lancas.push({
+          vizId: l.viz,
+          azimute: normalizarAzimute((Math.atan2(dx, dy) * 180) / Math.PI),
+          distM: d,
+          cabo: l.cabo,
+          reduzida: l.reduzida,
+          H: l.H,
+        });
+      }
+    }
+
     postes.set(p.id, {
+      lancas,
+      rx: sx,
+      ry: sy,
       esforcoDaN,
       capacidadeDaN,
       precisaEstai,

@@ -5,6 +5,7 @@ import { ehTipoExistente, ehTipoNumerado, ehTipoTrafo } from "../domain/model";
 import type { DadosPrancha } from "../domain/model";
 import { Carimbo, CaixaLogo, DadosPranchaModal, LOGO_TOTAL } from "./CarimboPrancha";
 import { PlantaSituacao, PLANTA_H, QrSvg } from "./PlantaSituacao";
+import { FolhaCalculo, paginarCalculo } from "./FolhaCalculo";
 import { linkMapa, pontoReferencia, raioPlantaM, situacaoAtiva } from "../domain/situacao";
 import { quebrarObservacao } from "../domain/observacao";
 import { posicaoTextoPonto } from "../domain/posicaoTexto";
@@ -69,6 +70,8 @@ const MM_TO_PX = 96 / 25.4;
 
 export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, onFechar, onEditarPonto, onEditarDados, areaBdgd }: Props) {
   const [dadosAberto, setDadosAberto] = useState(false);
+  /** null = folha da planta; número = página da memória de cálculo (0-based). */
+  const [pagCalc, setPagCalc] = useState<number | null>(null);
   // Arrasto da EXTREMIDADE da linha dos equipamentos (chave/para-raios/aterramento).
   type ChaveArr = "ch" | "pr" | "at" | "bal";
   const [arrasto, setArrasto] = useState<{ id: string; key: ChaveArr; dx: number; dy: number } | null>(null);
@@ -196,6 +199,8 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
   // Layout da folha (mm) — o mesmo do DXF (domain/prancha.ts).
   const layout = useMemo(() => layoutFolha(folha, orientacao), [folha, orientacao]);
   const { W, H, moldura, desenho, painel, carimbo } = layout;
+  const paginasCalc = useMemo(() => paginarCalculo(projeto, esforcos, desenho), [projeto, esforcos, desenho]);
+  const temCalculo = Boolean(esforcos) && paginasCalc.some((pg) => pg.linhas.length > 0 || pg.diagramas.length > 0);
 
   // ── Zoom automático de encaixe ────────────────────────────────────────────
   // calcFitZoom retorna zoom que encaixa a folha no viewport com 8% de margem.
@@ -375,7 +380,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
     if (!svgEl) return;
     const dxf = svgParaDxf(svgEl);
     const base = (projeto.meta.nome || "projeto").replace(/[^\p{L}\p{N}_-]+/gu, "_");
-    const folhaN = celulas && celulas.length > 1 ? `-folha${(celulaIdx ?? 0) + 1}` : "";
+    const folhaN = pagCalc !== null ? `-calculo${pagCalc + 1}` : celulas && celulas.length > 1 ? `-folha${(celulaIdx ?? 0) + 1}` : "";
     baixar(new Blob([dxf], { type: "application/dxf" }), `${base}-prancha${folhaN}.dxf`);
   };
 
@@ -573,6 +578,17 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
             <option value="retrato">Retrato</option>
           </select>
         </label>
+        {temCalculo && (
+          <label>
+            Exibir
+            <select value={pagCalc === null ? "planta" : String(pagCalc)} onChange={(e) => setPagCalc(e.target.value === "planta" ? null : Number(e.target.value))}>
+              <option value="planta">Planta</option>
+              {paginasCalc.map((_, i) => (
+                <option key={i} value={i}>{paginasCalc.length > 1 ? `Cálculo ${i + 1}/${paginasCalc.length}` : "Memória de cálculo"}</option>
+              ))}
+            </select>
+          </label>
+        )}
         <label>
           Escala
           <select
@@ -612,7 +628,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
           🌿 OSM
         </label>
         {/* Navegação multi-prancha */}
-        {celulas && (
+        {celulas && pagCalc === null && (
           <>
             <span className="prancha-barra-sep" />
             <span className="prancha-multiprancha-label">
@@ -671,6 +687,18 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
             transform: `scale(${zoomPrancha}) translate(${panPrancha.x}px, ${panPrancha.y}px)`,
           }}
         >
+        {pagCalc !== null && temCalculo ? (
+          <FolhaCalculo
+            layout={layout}
+            projeto={projeto}
+            esforcos={esforcos}
+            rotulosEstrutura={rotulosEstrutura}
+            escala={escala}
+            folhaTxt={`${(celulas?.length ?? 1) + pagCalc + 1}/${(celulas?.length ?? 1) + paginasCalc.length}`}
+            paginas={paginasCalc}
+            pagina={pagCalc}
+          />
+        ) : (
         <svg
           className="prancha-svg"
           viewBox={`0 0 ${W} ${H}`}
@@ -1437,8 +1465,9 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
           />
 
           {/* --- Carimbo (provisório) --- */}
-          <Carimbo x={carimbo.x} y={carimbo.y} w={carimbo.w} h={carimbo.h} projeto={projeto} escala={escala} folhaTxt={`${(celulaIdx ?? 0) + 1}/${celulas?.length ?? 1}`} />
+          <Carimbo x={carimbo.x} y={carimbo.y} w={carimbo.w} h={carimbo.h} projeto={projeto} escala={escala} folhaTxt={`${(celulaIdx ?? 0) + 1}/${(celulas?.length ?? 1) + (temCalculo ? paginasCalc.length : 0)}`} />
         </svg>
+        )}
         </div>{/* prancha-transform */}
       </div>{/* prancha-papel */}
     </div>,
