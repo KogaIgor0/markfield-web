@@ -1,5 +1,7 @@
 import type { LatLng, Projeto } from "../domain/model";
-import { ehTipoExistente, ehTipoTrafo } from "../domain/model";
+import { ehTipoChaveFusivel, ehTipoExistente, ehTipoTrafo } from "../domain/model";
+import { quebrarObservacao } from "../domain/observacao";
+import { trechoEhExistente } from "../domain/trechos";
 import type { RedeEsforcos } from "../domain/esforco";
 import type { ResumoMateriais } from "../domain/materiais";
 import {
@@ -48,6 +50,9 @@ const CAM = {
   rede: { nome: "MF_REDE", cor: 1 },        // Rede proposta — vermelho (cor 1 = red em AutoCAD)
   redeReduzida: { nome: "MF_REDE_REDUZIDA", cor: 1 }, // idem, traço menor
   redeExistente: { nome: "MF_REDE_EXISTENTE", cor: 8 }, // Rede existente BDGD — cinza (cor 8)
+  redeExistenteProj: { nome: "MF_REDE_EXIST_LEVANT", cor: 7 }, // Rede existente do levantamento (app) — preto/branco
+  posteExistente: { nome: "MF_POSTE_EXISTENTE", cor: 7 },
+  textoExistente: { nome: "MF_TEXTO_EXISTENTE", cor: 7 },
   trafoExistente: { nome: "MF_TRAFO_EXISTENTE", cor: 8 }, // Trafo existente BDGD — cinza
   poste: { nome: "MF_POSTE", cor: 7 },
   trafo: { nome: "MF_TRAFO", cor: 5 },
@@ -137,7 +142,9 @@ export function gerarDxfPrancha(p: ParamsPrancha): string {
               Boolean,
             ) as LatLng[]);
       if (caminho.length < 2) continue;
-      const cam = t.tracaoReduzida ? CAM.redeReduzida.nome : CAM.rede.nome;
+      const cam = trechoEhExistente(t, porId)
+        ? CAM.redeExistenteProj.nome
+        : t.tracaoReduzida ? CAM.redeReduzida.nome : CAM.rede.nome;
       for (let i = 0; i + 1 < caminho.length; i++) {
         const [x1, y1] = proj.toXY(caminho[i]);
         const [x2, y2] = proj.toXY(caminho[i + 1]);
@@ -162,6 +169,26 @@ export function gerarDxfPrancha(p: ParamsPrancha): string {
     // Postes + rótulos.
     for (const pt of p.projeto.pontos) {
       const [x, y] = proj.toXY(pt.wgs84);
+      if (ehTipoExistente(pt.tipo)) {
+        // Rede existente: símbolo vazado + texto do campo ao lado (sem número/estrutura/esforço).
+        if (ehTipoTrafo(pt.tipo)) {
+          line(CAM.posteExistente.nome, x, y - 1.8, x + 1.8, y + 1.4);
+          line(CAM.posteExistente.nome, x + 1.8, y + 1.4, x - 1.8, y + 1.4);
+          line(CAM.posteExistente.nome, x - 1.8, y + 1.4, x, y - 1.8);
+        } else if (pt.tipo === "posteDuploTExistente") {
+          rect(CAM.posteExistente.nome, x - 1.4, y - 1.4, 2.8, 2.8);
+          line(CAM.posteExistente.nome, x - 1.4, y - 1.4, x + 1.4, y + 1.4);
+          line(CAM.posteExistente.nome, x + 1.4, y - 1.4, x - 1.4, y + 1.4);
+        } else {
+          circle(CAM.posteExistente.nome, x, y, 1.6);
+          if (pt.tipo === "posteCircularExistente") circle(CAM.posteExistente.nome, x, y, 0.9);
+          if (ehTipoChaveFusivel(pt.tipo)) text(CAM.posteExistente.nome, x, y - 0.9, 2.2, "S", 1);
+        }
+        quebrarObservacao(pt.observacao, 18, 4).forEach((l, i) =>
+          text(CAM.textoExistente.nome, x + 2.6, y - 0.4 + i * 2.2, 1.8, l),
+        );
+        continue;
+      }
       if (ehTipoTrafo(pt.tipo)) {
         circle(CAM.trafo.nome, x, y, 1.6);
         circle(CAM.trafo.nome, x, y, 0.6);

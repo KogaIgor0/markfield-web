@@ -4,6 +4,7 @@ import type { LatLng, Projeto, TipoPonto } from "../domain/model";
 import { ehTipoExistente, ehTipoTrafo } from "../domain/model";
 import { quebrarObservacao } from "../domain/observacao";
 import { posicaoTextoPonto } from "../domain/posicaoTexto";
+import { trechoEhExistente } from "../domain/trechos";
 import type { PatchPonto } from "../domain/edicao";
 import type { RedeEsforcos } from "../domain/esforco";
 import type { ResumoMateriais } from "../domain/materiais";
@@ -811,6 +812,19 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                       ) as LatLng[];
                 if (caminho.length < 2) return null;
                 const pts = caminho.map((c) => toSvg(c).join(",")).join(" ");
+                // Rede EXISTENTE: traço contínuo preto (só representação do que há no campo).
+                if (trechoEhExistente(t, porId)) {
+                  return (
+                    <polyline
+                      key={t.id}
+                      points={pts}
+                      fill="none"
+                      stroke="#000"
+                      strokeWidth={0.4}
+                      strokeLinejoin="round"
+                    />
+                  );
+                }
                 // Proposto = pontilhado (DIS-NOR-012); tração reduzida = traço menor
                 const dash = t.tracaoReduzida ? "1.5 1.5" : "3 2";
                 return (
@@ -868,6 +882,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
             {bbox && mostrarTrechos &&
               projeto.trechos.map((t) => {
                 if (!t.dePontoId || !t.aPontoId) return null;
+                if (trechoEhExistente(t, porId)) return null; // sem rótulo de cabo/espaçadores na rede existente
                 const de = porId.get(t.dePontoId);
                 const a = porId.get(t.aPontoId);
                 if (!de || !a) return null;
