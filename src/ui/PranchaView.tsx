@@ -1096,6 +1096,44 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                 );
               })}
 
+            {/* Resultante R: vetor azul no poste que precisa de estai (ou já tem), no sentido para onde a rede puxa;
+                o estai fica no sentido OPOSTO. Comprimento ilustrativo (limitado), o valor vai no rótulo. */}
+            {bbox && esforcos && mostrarEsforco &&
+              projeto.pontos.map((p) => {
+                const e = esforcos.postes.get(p.id);
+                if (!e || e.azimuteEsforco === undefined || e.esforcoDaN < 1) return null;
+                if (!(e.precisaEstai || e.estais.length > 0)) return null;
+                const [px, py] = toSvg(p.wgs84);
+                const az = e.azimuteEsforco;
+                const ar = (az * Math.PI) / 180;
+                const ux = Math.sin(ar), uy = -Math.cos(ar);
+                const comp = Math.min(22, Math.max(10, e.esforcoDaN * 0.03));
+                const ini = 2.6, fim = ini + comp;
+                const x1 = px + ux * ini, y1 = py + uy * ini;
+                const x2 = px + ux * fim, y2 = py + uy * fim;
+                const hx = px + ux * (fim - 2.4), hy = py + uy * (fim - 2.4);
+                const cardeal = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(az / 45) % 8];
+                // Rótulo ao LADO da seta (perpendicular), para não cair em cima do condutor.
+                let nx = -uy, ny = ux;
+                if (nx < -0.3 || (Math.abs(nx) <= 0.3 && ny < 0)) { nx = -nx; ny = -ny; }
+                const mx = px + ux * (fim - 1.5), my = py + uy * (fim - 1.5); // perto da ponta: longe dos equipamentos do poste
+                const lx = mx + nx * 1.9, ly = my + ny * 1.9;
+                const ancora = nx > 0.3 ? "start" : nx < -0.3 ? "end" : "middle";
+                const lyBase = ny > 0.5 ? ly + 2.2 : ny < -0.5 ? ly - 2.6 : ly - 0.4;
+                return (
+                  <g key={`vet-${p.id}`} data-camada="MF_VETOR_R">
+                    <line x1={x1} y1={y1} x2={hx} y2={hy} stroke="#1a4fd6" strokeWidth={0.5} />
+                    <polygon points={`${x2},${y2} ${hx - uy * 1.0},${hy + ux * 1.0} ${hx + uy * 1.0},${hy - ux * 1.0}`} fill="#1a4fd6" stroke="none" />
+                    <text x={lx} y={lyBase} fontSize={2.1} fontWeight="bold" fill="#1a4fd6" textAnchor={ancora}>
+                      {`R = ${Math.round(e.esforcoDaN)} daN`}
+                    </text>
+                    <text x={lx} y={lyBase + 2.4} fontSize={1.9} fill="#1a4fd6" textAnchor={ancora}>
+                      {`az ${Math.round(az)}° (${cardeal})`}
+                    </text>
+                  </g>
+                );
+              })}
+
             {/* Rótulos de trechos: condutor (+ espaçadores e distância na rede nova), alinhados ao trecho */}
             {bbox && mostrarTrechos &&
               projeto.trechos.map((t) => {
@@ -1307,7 +1345,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                     })()}
 
                     {/* Esforço (se habilitado) */}
-                    {mostraEsf && (
+                    {mostraEsf && e!.azimuteEsforco === undefined && (
                       <text data-camada="MF_ESFORCO" x={trafo ? x - psx * 3.4 : x + 1.6} y={trafo ? y - psy * 3.4 + 0.7 + (psy < -0.3 ? 1.6 : 0) : y + 4} fontSize={2} fill="#333" textAnchor={trafo ? (psx < -0.3 ? "start" : psx > 0.3 ? "end" : "middle") : "start"}>
                         {Math.round(e!.esforcoDaN)} daN
                       </text>
@@ -1437,16 +1475,20 @@ function PainelDireito({
           <line x1={-0.5} y1={-0.5} x2={2} y2={-0.5} stroke="#000" strokeWidth={0.35} />
           <path d={`M 2 ${-0.5-0.8} A 0.8 0.8 0 0 0 2 ${-0.5+0.8}`} fill="none" stroke="#000" strokeWidth={0.35} />
         </SimbLinha>
+        <SimbLinha dy={74} label="Resultante R (vetor)">
+          <line x1={-0.5} y1={-0.8} x2={2.2} y2={-0.8} stroke="#1a4fd6" strokeWidth={0.5} />
+          <polygon points="3.4,-0.8 2,-1.7 2,0.1" fill="#1a4fd6" />
+        </SimbLinha>
       </g>
-      <text x={x + 3} y={by + 90} fontSize={1.8} fill="#888">
+      <text x={x + 3} y={by + 95} fontSize={1.8} fill="#888">
         DIS-NOR-012 rev.08 · Anexo VIII
       </text>
 
       {/* Quadro de materiais */}
-      <text x={x + 3} y={by + 98} fontSize={2.8} fill="#000">
+      <text x={x + 3} y={by + 103} fontSize={2.8} fill="#000">
         Materiais
       </text>
-      <g transform={`translate(${x + 3}, ${by + 102})`}>
+      <g transform={`translate(${x + 3}, ${by + 107})`}>
         {materiais ? (
           <QuadroMateriais w={w - 6} materiais={materiais} />
         ) : (
