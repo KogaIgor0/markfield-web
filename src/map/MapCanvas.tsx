@@ -967,13 +967,13 @@ export function MapCanvas(props: MapCanvasProps) {
     }
   }, [modoRede]);
 
-  // Rótulos de estrutura (B3) como marcadores HTML sobre os postes — só no modo
-  // Rede. HTML (não símbolo do MapLibre) evita depender de glyphs/fontes externas.
+  // Rótulos de estrutura (B3) como marcadores HTML sobre os postes — em qualquer modo
+  // (projeto e Análise). HTML (não símbolo do MapLibre) evita depender de glyphs/fontes externas.
   useEffect(() => {
     const map = mapRef.current;
     for (const m of marcadoresRef.current) m.remove();
     marcadoresRef.current = [];
-    if (!map || !modoRede || !projeto || !rotulosEstrutura) return;
+    if (!map || !projeto || !rotulosEstrutura) return;
     for (const p of projeto.pontos) {
       const rotulo = rotulosEstrutura.get(p.id);
       if (!rotulo) continue;
