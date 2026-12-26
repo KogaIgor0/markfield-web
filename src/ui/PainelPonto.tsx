@@ -544,7 +544,7 @@ export function PainelPonto({
                 </div>
               );
             })()}
-            {!esforco.precisaEstai && esforco.estais.length === 0 && (
+            {!existente && !esforco.precisaEstai && esforco.estais.length === 0 && (
               <div className="estai-linha">Sem estai — esforço dentro da capacidade.</div>
             )}
             {esforco.pendente && (
@@ -595,10 +595,13 @@ export function PainelPonto({
                 </div>
               </div>
             ))}
-            {(esforco.precisaEstai || esforco.estais.length > 0) && (
+            {(esforco.precisaEstai || esforco.estais.length > 0 || existente) && (
               <button className="btn-estai" onClick={adicionarEstai}>
-                + Adicionar estai{esforco.estais.length > 0 ? " (outro)" : ""}
+                + Adicionar estai{existente ? " existente" : ""}{esforco.estais.length > 0 ? " (outro)" : ""}
               </button>
+            )}
+            {existente && (
+              <div className="estr-desc">Estai existente: só representação (linha contínua na prancha, fora do quantitativo).</div>
             )}
             <div className="estr-desc">Tração de projeto provisória (DIS-NOR-013) — a confirmar.</div>
           </>

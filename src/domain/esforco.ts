@@ -228,7 +228,11 @@ export function modelarEsforcos(projeto: Projeto, opcoes: OpcoesEsforco = {}): R
     }
 
     // Estais instalados (0, 1 ou mais), com a ponta no mapa. Compat com o formato antigo.
-    const estais: EstaiResolvido[] = (existente ? [] : estaisConfigurados(p, sugestaoAzimute)).map((e) => ({
+    // Poste existente: só os estais que o projetista marcou (representação — não pede nem conta como pendência).
+    const estaisBase = existente
+      ? (p.estais ?? []).map((e) => ({ id: e.id, azimuteGraus: normalizarAzimute(e.azimuteGraus), auto: Boolean(e.auto) }))
+      : estaisConfigurados(p, sugestaoAzimute);
+    const estais: EstaiResolvido[] = estaisBase.map((e) => ({
       ...e,
       ate: pontaEstai(pu, e.azimuteGraus),
     }));

@@ -981,7 +981,7 @@ export function MapCanvas(props: MapCanvasProps) {
       el.className = `rotulo-estrutura${rotulo.endsWith("?") ? " revisar" : ""}`;
       el.textContent = rotulo;
       el.style.pointerEvents = "none"; // não rouba o clique do poste
-      const mk = new maplibregl.Marker({ element: el, anchor: "bottom", offset: [0, -12] })
+      const mk = new maplibregl.Marker({ element: el, anchor: "bottom", offset: [0, -9] })
         .setLngLat([p.wgs84.lng, p.wgs84.lat])
         .addTo(map);
       marcadoresRef.current.push(mk);
@@ -1035,12 +1035,12 @@ export function MapCanvas(props: MapCanvasProps) {
       el.style.pointerEvents = "none";
       // Posição: escolhida pelo usuário (balaoPos) ou automática (longe da rede).
       const pos = posicaoTextoPonto(projeto, p);
-      const k = 9 + (p.balaoDist ?? 0) * 10;
+      const k = 7 + (p.balaoDist ?? 0) * 9;
       const cfg = [
-        { anchor: "bottom-left", offset: [k, -k] },
-        { anchor: "bottom-right", offset: [-k, -k] },
-        { anchor: "top-left", offset: [k, k] },
-        { anchor: "top-right", offset: [-k, k] },
+        { anchor: "bottom-left", offset: [k, -Math.round(k * 0.7)] },
+        { anchor: "bottom-right", offset: [-k, -Math.round(k * 0.7)] },
+        { anchor: "top-left", offset: [k, Math.round(k * 0.7)] },
+        { anchor: "top-right", offset: [-k, Math.round(k * 0.7)] },
       ][pos] as { anchor: maplibregl.PositionAnchor; offset: [number, number] };
       if (pos === 1 || pos === 3) el.style.textAlign = "right";
       const mk = new maplibregl.Marker({ element: el, anchor: cfg.anchor, offset: cfg.offset })

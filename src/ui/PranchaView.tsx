@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { LatLng, Ponto, Projeto, TipoPonto } from "../domain/model";
-import { ehTipoExistente, ehTipoTrafo } from "../domain/model";
+import { ehTipoExistente, ehTipoNumerado, ehTipoTrafo } from "../domain/model";
 import { quebrarObservacao } from "../domain/observacao";
 import { posicaoTextoPonto } from "../domain/posicaoTexto";
 import { trechoEhExistente } from "../domain/trechos";
@@ -63,14 +63,18 @@ const MM_TO_PX = 96 / 25.4;
 
 export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, onFechar, onEditarPonto, areaBdgd }: Props) {
   // Arrasto da EXTREMIDADE da linha dos equipamentos (chave/para-raios/aterramento).
-  const [arrasto, setArrasto] = useState<{ id: string; key: "ch" | "pr" | "at"; dx: number; dy: number } | null>(null);
+  type ChaveArr = "ch" | "pr" | "at" | "bal";
+  const [arrasto, setArrasto] = useState<{ id: string; key: ChaveArr; dx: number; dy: number } | null>(null);
+  /** Depois de arrastar, o navegador ainda dispara um "click" — ignora-o (não deve girar o balão). */
+  const ignorarClique = useRef(false);
   const iniciarArrasto = (
     ev: React.PointerEvent,
     pid: string,
-    key: "ch" | "pr" | "at",
+    key: ChaveArr,
     ox: number,
     oy: number,
     atual: Ponto["posEquip"],
+    ini?: { dx: number; dy: number },
   ) => {
     ev.stopPropagation();
     ev.preventDefault();
@@ -85,16 +89,29 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
       return [r.x, r.y];
     };
     let moveu = false;
+    // Equipamento: a ponta da linha vai para o ponteiro. Balão: o centro acompanha o MOVIMENTO do ponteiro.
+    const p0 = paraPapel(ev.clientX, ev.clientY);
+    const alvo = (r: [number, number]): { dx: number; dy: number } =>
+      key === "bal" && ini && p0
+        ? { dx: ini.dx + (r[0] - p0[0]), dy: ini.dy + (r[1] - p0[1]) }
+        : { dx: r[0] - ox, dy: r[1] - oy };
     const mover = (e: PointerEvent) => {
       const r = paraPapel(e.clientX, e.clientY);
       if (!r) return;
+      if (!moveu && p0 && Math.hypot(r[0] - p0[0], r[1] - p0[1]) < 0.8) return; // tolerância de clique
       moveu = true;
-      setArrasto({ id: pid, key, dx: r[0] - ox, dy: r[1] - oy });
+      setArrasto({ id: pid, key, ...alvo(r) });
     };
     const soltar = (e: PointerEvent) => {
       window.removeEventListener("pointermove", mover);
       const r = paraPapel(e.clientX, e.clientY);
-      if (moveu && r) onEditarPonto?.(pid, { posEquip: { ...(atual ?? {}), [key]: { dx: r[0] - ox, dy: r[1] - oy } } });
+      if (moveu && r) {
+        const t = alvo(r);
+        if (key === "bal") onEditarPonto?.(pid, { balaoOffset: t });
+        else onEditarPonto?.(pid, { posEquip: { ...(atual ?? {}), [key]: t } });
+        ignorarClique.current = true;
+        setTimeout(() => { ignorarClique.current = false; }, 0);
+      }
       setArrasto(null);
     };
     window.addEventListener("pointermove", mover);
@@ -375,6 +392,146 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
   const barraMm = (passoM * 1000) / escala;
 
   // Renderiza no body para ficar acima de qualquer stacking context do app
+  // Ramo do poste: haste + triângulo (trafo) e equipamentos (chave-fusível, para-raios, aterramento),
+  // comum a poste proposto e existente. `existente` troca só o desenho (contorno, sem círculo/hachura).
+  const calcRamo = (p: Ponto, x: number, y: number, trafo: boolean, existente: boolean, angBalaoG: number) => {
+    const suf = existente ? "_EXIST" : "_INSTALAR";
+    // Equipamentos de proteção/manobra do poste (norma pág. 82/83/96): símbolos ao lado, ligados por traço.
+    const eqp = trafo && p.trafo
+      ? { pr: p.trafo.paraRaio, prSpec: p.trafo.paraRaioSpec, ch: p.trafo.chaveFusivel, chSpec: p.trafo.chaveFusivelSpec, at: p.trafo.aterramento }
+      : p.equipamentos
+        ? { pr: p.equipamentos.paraRaio, prSpec: p.equipamentos.paraRaioSpec, ch: p.equipamentos.chaveFusivel, chSpec: p.equipamentos.chaveFusivelSpec, at: p.equipamentos.aterramento }
+        : null;
+    const itensEq: { key: "ch" | "pr" | "at"; nome: NomeSimbolo; z: string; zOff: number; defGraus: number }[] = [];
+    if (eqp?.ch) itensEq.push({ key: "ch", nome: `CHAVE_FUSIVEL${suf}` as NomeSimbolo, z: eqp.chSpec ?? "15K", zOff: existente ? 6.6 : 4.4, defGraus: -45 });
+    if (eqp?.pr) itensEq.push({ key: "pr", nome: `PARARAIOS${suf}` as NomeSimbolo, z: eqp.prSpec ?? "12K", zOff: 3.1, defGraus: 45 });
+    // O símbolo do para-raios já contém o aterramento (norma p.82): só desenha o aterramento
+    // à parte quando NÃO há para-raios (ex.: aterramento de cordoalha).
+    if (eqp?.at && !eqp?.pr) itensEq.push({ key: "at", nome: `ATERRAMENTO${suf}` as NomeSimbolo, z: "", zOff: 0, defGraus: 45 });
+    // Eixo do ramo (trafo/equipamentos): PERPENDICULAR a um dos trechos ligados ao poste
+    // (como na norma). Entre os dois lados escolhe o mais livre: longe dos outros trechos,
+    // do balão e do texto do condutor. Clicar no trafo inverte o lado.
+    const vizinhos: { ang: number; rotulo: boolean }[] = [];
+    if (trafo || itensEq.length > 0) {
+      for (const t of projeto.trechos) {
+        const vizId = t.dePontoId === p.id ? t.aPontoId : t.aPontoId === p.id ? t.dePontoId : null;
+        const viz = vizId ? porId.get(vizId) : undefined;
+        if (!viz) continue;
+        const [vx, vy] = toSvg(viz.wgs84);
+        if (Math.hypot(vx - x, vy - y) < 0.01) continue;
+        const temRotulo = trechoEhExistente(t, porId) ? !!t.tipoCabo : true;
+        vizinhos.push({ ang: (Math.atan2(vy - y, vx - x) * 180) / Math.PI, rotulo: temRotulo });
+      }
+    }
+    const difAng = (a1: number, a2: number) => Math.abs(((a1 - a2 + 540) % 360) - 180);
+    const candidatos = vizinhos.length ? vizinhos.flatMap((v) => [v.ang + 90, v.ang - 90]) : [90, -90];
+    let angLivre = candidatos[0], melhor = -Infinity;
+    for (const c of candidatos) {
+      const dViz = vizinhos.length ? Math.min(...vizinhos.map((v) => difAng(c, v.ang))) : 180;
+      let sc = Math.min(dViz, difAng(c, angBalaoG));
+      // texto do condutor fica do lado "de cima" do trecho (referencial girado): evita esse lado
+      for (const v of vizinhos) {
+        if (!v.rotulo) continue;
+        let al = v.ang; while (al > 90) al -= 180; while (al <= -90) al += 180;
+        const nx = Math.sin((al * Math.PI) / 180), ny = -Math.cos((al * Math.PI) / 180);
+        const cr = (c * Math.PI) / 180;
+        if (Math.cos(cr) * nx + Math.sin(cr) * ny > 0.3) sc -= 35;
+      }
+      if (sc > melhor + 1e-9) { melhor = sc; angLivre = c; }
+    }
+    const giroTrafo = p.trafoGiro ?? 0;
+    const angRamo = ((angLivre + (giroTrafo % 2) * 180) * Math.PI) / 180;
+    const psx = Math.cos(angRamo), psy = Math.sin(angRamo);
+    const E_T = 3;                       // escala do símbolo do trafo (mm por unidade)
+    const D_T = 2 + 2 * E_T + 4;         // centro do triângulo a D_T do centro do poste
+    const trCx = x + psx * D_T, trCy = y + psy * D_T;
+    const trRot = (Math.atan2(psx, -psy) * 180) / Math.PI; // "para baixo" do símbolo aponta p/ o poste
+    const stemFimX = x + psx * (D_T - 2 * E_T), stemFimY = y + psy * (D_T - 2 * E_T);
+    const Jx = x + psx * 5.5, Jy = y + psy * 5.5; // junção do ramo (meio da haste)
+    return { psx, psy, trCx, trCy, trRot, stemFimX, stemFimY, Jx, Jy, E_T, D_T, itensEq, giroTrafo };
+  };
+  type Ramo = ReturnType<typeof calcRamo>;
+
+  /** Ângulos (graus, referencial da tela) dos trechos ligados ao poste. */
+  const vizinhosAng = (p: Ponto, x: number, y: number): number[] => {
+    const r: number[] = [];
+    for (const t of projeto.trechos) {
+      const vizId = t.dePontoId === p.id ? t.aPontoId : t.aPontoId === p.id ? t.dePontoId : null;
+      const viz = vizId ? porId.get(vizId) : undefined;
+      if (!viz) continue;
+      const [vx, vy] = toSvg(viz.wgs84);
+      if (Math.hypot(vx - x, vy - y) > 0.01) r.push((Math.atan2(vy - y, vx - x) * 180) / Math.PI);
+    }
+    return r;
+  };
+
+  const ramoTrafoJsx = (p: Ponto, x: number, y: number, existente: boolean, r: Ramo) => (
+    <g onClick={() => onEditarPonto?.(p.id, { trafoGiro: (r.giroTrafo + 1) % 2 })} style={{ cursor: "pointer" }}>
+      <title>Clique: inverter o lado do transformador</title>
+      <line x1={x + r.psx * 2} y1={y + r.psy * 2} x2={r.stemFimX} y2={r.stemFimY} stroke="#000" strokeWidth={existente ? 0.3 : 0.4} />
+      <SimboloSvg nome={existente ? "TRAFO_EXIST" : "TRAFO_INSTALAR"} x={r.trCx} y={r.trCy} e={r.E_T} sw={existente ? 0.3 : 0.4} rot={r.trRot} />
+    </g>
+  );
+
+  const ramoEquipJsx = (p: Ponto, x: number, y: number, trafo: boolean, r: Ramo) => {
+    const { itensEq, psx, psy, Jx, Jy } = r;
+    return (
+      <>
+    {/* Equipamentos (chave-fusível, para-raios, aterramento): o símbolo fica na EXTREMIDADE
+        de uma linha que parte da haste (trafo) ou do poste. Arraste a extremidade para
+        reposicionar; duplo clique volta ao padrão (norma pág. 82/83/96). */}
+    {itensEq.map((it) => {
+      const ang0 = Math.atan2(psy, psx);
+      const defRad = ang0 + (it.defGraus * Math.PI) / 180;
+      const sx0 = trafo ? Jx : x, sy0 = trafo ? Jy : y;
+      const defDist = trafo ? 9 : 11;
+      let ex = sx0 + Math.cos(defRad) * defDist, ey = sy0 + Math.sin(defRad) * defDist;
+      const sal = p.posEquip?.[it.key];
+      if (sal) { ex = x + sal.dx; ey = y + sal.dy; }
+      if (arrasto && arrasto.id === p.id && arrasto.key === it.key) { ex = x + arrasto.dx; ey = y + arrasto.dy; }
+      // início da linha: junção (trafo) ou borda do poste
+      let Sx = sx0, Sy = sy0;
+      if (!trafo) {
+        const ddx = ex - x, ddy = ey - y, dl = Math.hypot(ddx, ddy) || 1;
+        Sx = x + (ddx / dl) * 2; Sy = y + (ddy / dl) * 2;
+      }
+      const E = 1.9, stub = L_TRACO_MM * E;
+      let vx = ex - Sx, vy = ey - Sy;
+      let len = Math.hypot(vx, vy);
+      if (len < stub + 1) { const k = (stub + 1) / (len || 1); if (len === 0) { vx = 1; vy = 0; } ex = Sx + vx * (len === 0 ? stub + 1 : k); ey = Sy + vy * (len === 0 ? stub + 1 : k); vx = ex - Sx; vy = ey - Sy; len = Math.hypot(vx, vy); }
+      const ux = vx / len, uy = vy / len;
+      const angDeg = (Math.atan2(uy, ux) * 180) / Math.PI;
+      const zx = ex + ux * it.zOff * E, zy = ey + uy * it.zOff * E;
+      return (
+        <g key={`eq-${it.key}`} data-camada="MF_EQUIPAMENTO">
+          <line x1={Sx} y1={Sy} x2={ex - ux * stub} y2={ey - uy * stub} stroke="#000" strokeWidth={0.28} />
+          <SimboloSvg nome={it.nome} x={ex} y={ey} e={E} sw={0.28} rot={angDeg} />
+          {it.z && (
+            <text x={zx} y={zy + 0.7} fontSize={1.8} fill="#000" textAnchor="middle">{it.z}</text>
+          )}
+          {/* alça de arrasto (invisível no PDF/DXF) */}
+          <circle
+            data-sem-dxf="1"
+            className="eq-alca"
+            cx={ex} cy={ey} r={3.4}
+            fill="rgba(0,0,0,0)" stroke="none"
+            style={{ cursor: "move" }}
+            onPointerDown={(ev) => iniciarArrasto(ev, p.id, it.key, x, y, p.posEquip)}
+            onDoubleClick={() => {
+              const rest = { ...(p.posEquip ?? {}) };
+              delete rest[it.key];
+              onEditarPonto?.(p.id, { posEquip: Object.keys(rest).length ? rest : undefined });
+            }}
+          >
+            <title>Arraste para reposicionar · duplo clique: posição padrão</title>
+          </circle>
+        </g>
+      );
+    })}
+      </>
+    );
+  };
+
   return createPortal(
     <div className="prancha-overlay">
       <div className="prancha-barra">
@@ -910,9 +1067,10 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                       const ap2x = ax + uyE * rA, ap2y = ay - uxE * rA;
                       return (
                         <g key={es.id}>
-                          {/* Linha pontilhada proposta poste → âncora */}
+                          {/* Estai: proposto = tracejado · existente = linha contínua (norma p.82) */}
                           <line x1={px} y1={py} x2={ax} y2={ay}
-                            stroke="#000" strokeWidth={0.35} strokeDasharray="2.5 1.5" />
+                            stroke="#000" strokeWidth={0.35}
+                            strokeDasharray={ehTipoExistente(p.tipo) ? undefined : "2.5 1.5"} />
                           {/* Âncora: semicírculo ⊃ — arco CCW (sweep=0) = curva para fora do poste */}
                           <path
                             d={`M ${ap1x} ${ap1y} A ${rA} ${rA} 0 0 0 ${ap2x} ${ap2y}`}
@@ -971,14 +1129,28 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                 if (ehTipoExistente(p.tipo)) {
                   const posT = posicaoTextoPonto(projeto, p);
                   const distT = p.balaoDist ?? 0;
+                  const ehTr = ehTipoTrafo(p.tipo);
+                  const offLive = arrasto && arrasto.id === p.id && arrasto.key === "bal" ? { dx: arrasto.dx, dy: arrasto.dy } : p.balaoOffset;
+                  const angT = offLive ? (Math.atan2(offLive.dy, offLive.dx) * 180) / Math.PI : [-45, -135, 45, 135][posT];
+                  const ramoEx = calcRamo(p, x, y, ehTr, true, angT);
+                  const temRamo = ehTr || ramoEx.itensEq.length > 0;
                   return (
-                    <PosteExistente
-                      key={`pt-${p.id}`}
-                      x={x} y={y} tipo={p.tipo} observacao={p.observacao}
-                      pos={posT} dist={distT}
-                      onClick={() => onEditarPonto?.(p.id, { balaoPos: (posT + 1) % 4 })}
-                      onShiftClick={() => onEditarPonto?.(p.id, { balaoDist: (distT + 1) % 3 })}
-                    />
+                    <g key={`pt-${p.id}`}>
+                      {ehTr && <g data-camada="MF_POSTE_EXISTENTE">{ramoTrafoJsx(p, x, y, true, ramoEx)}</g>}
+                      <PosteExistente
+                        x={x} y={y} tipo={p.tipo} observacao={p.observacao}
+                        pos={posT} dist={distT}
+                        offset={offLive}
+                        onClick={() => {
+                          if (ignorarClique.current || p.balaoOffset) return;
+                          onEditarPonto?.(p.id, { balaoPos: (posT + 1) % 4 });
+                        }}
+                        onShiftClick={() => onEditarPonto?.(p.id, { balaoDist: (distT + 1) % 3 })}
+                        onArrastar={(ev, cdx, cdy) => iniciarArrasto(ev, p.id, "bal", x, y, p.posEquip, { dx: cdx, dy: cdy })}
+                        onReset={() => onEditarPonto?.(p.id, { balaoOffset: undefined })}
+                      />
+                      {temRamo && ramoEquipJsx(p, x, y, ehTr, ramoEx)}
+                    </g>
                   );
                 }
                 const trafo = ehTipoTrafo(p.tipo);
@@ -991,11 +1163,9 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                 const alturaM = tp?.alturaM ?? 11;
                 const cargaDaN = tp?.cargaDaN ?? (p.capacidadeDaN ?? 400);
                 const partesBalao: string[] = [];
-                if (mostrarNumeros) {
+                if (mostrarEstrutura) {
                   partesBalao.push(`${alturaM} ${cargaDaN}`);
-                }
-                if (mostrarEstrutura && cod) {
-                  partesBalao.push(cod);
+                  if (cod) partesBalao.push(cod);
                 }
                 const textoBalao = partesBalao.join(" ");
 
@@ -1027,60 +1197,12 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                 const dist = p.balaoDist ?? 0;
 
                 // Direção da rede no poste (para rotacionar triângulo do trafo)
-                // Soma vetorial das direções de todos os trechos conectados.
-                // Equipamentos de proteção/manobra do poste (norma pág. 82/83/96): símbolos ao lado, ligados por traço.
-                const eqp = trafo && p.trafo
-                  ? { pr: p.trafo.paraRaio, prSpec: p.trafo.paraRaioSpec, ch: p.trafo.chaveFusivel, chSpec: p.trafo.chaveFusivelSpec, at: p.trafo.aterramento }
-                  : p.equipamentos
-                    ? { pr: p.equipamentos.paraRaio, prSpec: p.equipamentos.paraRaioSpec, ch: p.equipamentos.chaveFusivel, chSpec: p.equipamentos.chaveFusivelSpec, at: p.equipamentos.aterramento }
-                    : null;
-                const itensEq: { key: "ch" | "pr" | "at"; nome: NomeSimbolo; z: string; zOff: number; defGraus: number }[] = [];
-                if (eqp?.ch) itensEq.push({ key: "ch", nome: "CHAVE_FUSIVEL_INSTALAR", z: eqp.chSpec ?? "15K", zOff: 4.4, defGraus: -45 });
-                if (eqp?.pr) itensEq.push({ key: "pr", nome: "PARARAIOS_INSTALAR", z: eqp.prSpec ?? "12K", zOff: 3.1, defGraus: 45 });
-                // O símbolo do para-raios já contém o aterramento (norma p.82): só desenha o aterramento
-                // à parte quando NÃO há para-raios (ex.: aterramento de cordoalha).
-                if (eqp?.at && !eqp?.pr) itensEq.push({ key: "at", nome: "ATERRAMENTO_INSTALAR", z: "", zOff: 0, defGraus: 45 });
-                // Eixo do ramo (trafo/equipamentos): PERPENDICULAR a um dos trechos ligados ao poste
-                // (como na norma). Entre os dois lados escolhe o mais livre: longe dos outros trechos,
-                // do balão e do texto do condutor. Clicar no trafo inverte o lado.
-                const vizinhos: { ang: number; rotulo: boolean }[] = [];
-                if (trafo || itensEq.length > 0) {
-                  for (const t of projeto.trechos) {
-                    const vizId = t.dePontoId === p.id ? t.aPontoId : t.aPontoId === p.id ? t.dePontoId : null;
-                    const viz = vizId ? porId.get(vizId) : undefined;
-                    if (!viz) continue;
-                    const [vx, vy] = toSvg(viz.wgs84);
-                    if (Math.hypot(vx - x, vy - y) < 0.01) continue;
-                    const temRotulo = trechoEhExistente(t, porId) ? !!t.tipoCabo : true;
-                    vizinhos.push({ ang: (Math.atan2(vy - y, vx - x) * 180) / Math.PI, rotulo: temRotulo });
-                  }
-                }
-                const difAng = (a1: number, a2: number) => Math.abs(((a1 - a2 + 540) % 360) - 180);
-                const angBalao = [-45, -135, 45, 135][(((p.balaoPos ?? 0) % 4) + 4) % 4];
-                const candidatos = vizinhos.length ? vizinhos.flatMap((v) => [v.ang + 90, v.ang - 90]) : [90, -90];
-                let angLivre = candidatos[0], melhor = -Infinity;
-                for (const c of candidatos) {
-                  const dViz = vizinhos.length ? Math.min(...vizinhos.map((v) => difAng(c, v.ang))) : 180;
-                  let sc = Math.min(dViz, difAng(c, angBalao));
-                  // texto do condutor fica do lado "de cima" do trecho (referencial girado): evita esse lado
-                  for (const v of vizinhos) {
-                    if (!v.rotulo) continue;
-                    let al = v.ang; while (al > 90) al -= 180; while (al <= -90) al += 180;
-                    const nx = Math.sin((al * Math.PI) / 180), ny = -Math.cos((al * Math.PI) / 180);
-                    const cr = (c * Math.PI) / 180;
-                    if (Math.cos(cr) * nx + Math.sin(cr) * ny > 0.3) sc -= 35;
-                  }
-                  if (sc > melhor + 1e-9) { melhor = sc; angLivre = c; }
-                }
-                const giroTrafo = p.trafoGiro ?? 0;
-                const angRamo = ((angLivre + (giroTrafo % 2) * 180) * Math.PI) / 180;
-                const psx = Math.cos(angRamo), psy = Math.sin(angRamo);
-                const E_T = 3;                       // escala do símbolo do trafo (mm por unidade)
-                const D_T = 2 + 2 * E_T + 4;         // centro do triângulo a D_T do centro do poste
-                const trCx = x + psx * D_T, trCy = y + psy * D_T;
-                const trRot = (Math.atan2(psx, -psy) * 180) / Math.PI; // "para baixo" do símbolo aponta p/ o poste
-                const stemFimX = x + psx * (D_T - 2 * E_T), stemFimY = y + psy * (D_T - 2 * E_T);
-                const Jx = x + psx * 5.5, Jy = y + psy * 5.5; // junção do ramo (meio da haste)
+                const offBal = arrasto && arrasto.id === p.id && arrasto.key === "bal" ? { dx: arrasto.dx, dy: arrasto.dy } : p.balaoOffset;
+                const angBalaoG = offBal
+                  ? (Math.atan2(offBal.dy, offBal.dx) * 180) / Math.PI
+                  : [-45, -135, 45, 135][(((p.balaoPos ?? 0) % 4) + 4) % 4];
+                const ramo = calcRamo(p, x, y, trafo, false, angBalaoG);
+                const { psx, psy } = ramo;
 
                 return (
                   <g key={`pt-${p.id}`} data-camada="MF_POSTE_INSTALAR">
@@ -1092,14 +1214,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                          Metade ESQ branca / DIR preta. Círculo do poste por cima. */
                       <>
                         {/* Haste do poste ao trafo + triângulo (norma pág. 89). Clique no triângulo: inverte o lado (sempre perpendicular à rede). */}
-                        <g
-                          onClick={() => onEditarPonto?.(p.id, { trafoGiro: (giroTrafo + 1) % 2 })}
-                          style={{ cursor: "pointer" }}
-                        >
-                          <title>Clique: inverter o lado do transformador</title>
-                          <line x1={x + psx * 2} y1={y + psy * 2} x2={stemFimX} y2={stemFimY} stroke="#000" strokeWidth={0.4} />
-                          <SimboloSvg nome="TRAFO_INSTALAR" x={trCx} y={trCy} e={E_T} sw={0.4} rot={trRot} />
-                        </g>
+                        {ramoTrafoJsx(p, x, y, false, ramo)}
                         {/* === POSTE (circular tubular) centrado em (x,y) — por cima do triângulo === */}
                         <circle cx={x} cy={y} r={2.0} fill="#fff" stroke="#000" strokeWidth={0.4} />
                         <path
@@ -1140,66 +1255,43 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                         observacao={p.observacao}
                         pos={pos}
                         dist={dist}
-                        onClick={() =>
-                          onEditarPonto?.(p.id, { balaoPos: (pos + 1) % 4 })
-                        }
+                        offset={offBal}
+                        onClick={() => {
+                          if (ignorarClique.current || p.balaoOffset) return;
+                          onEditarPonto?.(p.id, { balaoPos: (pos + 1) % 4 });
+                        }}
                         onShiftClick={() =>
                           onEditarPonto?.(p.id, { balaoDist: (dist + 1) % 3 })
                         }
+                        onArrastar={(ev, cdx, cdy) => iniciarArrasto(ev, p.id, "bal", x, y, p.posEquip, { dx: cdx, dy: cdy })}
+                        onReset={() => onEditarPonto?.(p.id, { balaoOffset: undefined })}
                       />
                     )}
 
-                    {/* Equipamentos (chave-fusível, para-raios, aterramento): o símbolo fica na EXTREMIDADE
-                        de uma linha que parte da haste (trafo) ou do poste. Arraste a extremidade para
-                        reposicionar; duplo clique volta ao padrão (norma pág. 82/83/96). */}
-                    {itensEq.map((it) => {
-                      const ang0 = Math.atan2(psy, psx);
-                      const defRad = ang0 + (it.defGraus * Math.PI) / 180;
-                      const sx0 = trafo ? Jx : x, sy0 = trafo ? Jy : y;
-                      const defDist = trafo ? 9 : 11;
-                      let ex = sx0 + Math.cos(defRad) * defDist, ey = sy0 + Math.sin(defRad) * defDist;
-                      const sal = p.posEquip?.[it.key];
-                      if (sal) { ex = x + sal.dx; ey = y + sal.dy; }
-                      if (arrasto && arrasto.id === p.id && arrasto.key === it.key) { ex = x + arrasto.dx; ey = y + arrasto.dy; }
-                      // início da linha: junção (trafo) ou borda do poste
-                      let Sx = sx0, Sy = sy0;
-                      if (!trafo) {
-                        const ddx = ex - x, ddy = ey - y, dl = Math.hypot(ddx, ddy) || 1;
-                        Sx = x + (ddx / dl) * 2; Sy = y + (ddy / dl) * 2;
+                    {ramoEquipJsx(p, x, y, trafo, ramo)}
+
+                    {/* Número do poste (renumeração do projeto) — lado mais livre: longe do balão, do ramo e do esforço */}
+                    {mostrarNumeros && ehTipoNumerado(p.tipo) && p.numero?.trim() && (() => {
+                      const evitar: number[] = [angBalaoG, ...vizinhosAng(p, x, y)];
+                      if (trafo || ramo.itensEq.length) evitar.push((Math.atan2(psy, psx) * 180) / Math.PI);
+                      if (mostraEsf) evitar.push(trafo ? (Math.atan2(-psy, -psx) * 180) / Math.PI : 68);
+                      let melhorA = 135, melhorS = -1;
+                      for (let a = -180; a < 180; a += 45) {
+                        const sc = Math.min(...evitar.map((v) => Math.abs(((a - v + 540) % 360) - 180)));
+                        if (sc > melhorS + 1e-9) { melhorS = sc; melhorA = a; }
                       }
-                      const E = 1.9, stub = L_TRACO_MM * E;
-                      let vx = ex - Sx, vy = ey - Sy;
-                      let len = Math.hypot(vx, vy);
-                      if (len < stub + 1) { const k = (stub + 1) / (len || 1); if (len === 0) { vx = 1; vy = 0; } ex = Sx + vx * (len === 0 ? stub + 1 : k); ey = Sy + vy * (len === 0 ? stub + 1 : k); vx = ex - Sx; vy = ey - Sy; len = Math.hypot(vx, vy); }
-                      const ux = vx / len, uy = vy / len;
-                      const angDeg = (Math.atan2(uy, ux) * 180) / Math.PI;
-                      const zx = ex + ux * it.zOff * E, zy = ey + uy * it.zOff * E;
+                      const ar = (melhorA * Math.PI) / 180, ca = Math.cos(ar), sa = Math.sin(ar);
                       return (
-                        <g key={`eq-${it.key}`} data-camada="MF_EQUIPAMENTO">
-                          <line x1={Sx} y1={Sy} x2={ex - ux * stub} y2={ey - uy * stub} stroke="#000" strokeWidth={0.28} />
-                          <SimboloSvg nome={it.nome} x={ex} y={ey} e={E} sw={0.28} rot={angDeg} />
-                          {it.z && (
-                            <text x={zx} y={zy + 0.7} fontSize={1.8} fill="#000" textAnchor="middle">{it.z}</text>
-                          )}
-                          {/* alça de arrasto (invisível no PDF/DXF) */}
-                          <circle
-                            data-sem-dxf="1"
-                            className="eq-alca"
-                            cx={ex} cy={ey} r={3.4}
-                            fill="rgba(0,0,0,0)" stroke="none"
-                            style={{ cursor: "move" }}
-                            onPointerDown={(ev) => iniciarArrasto(ev, p.id, it.key, x, y, p.posEquip)}
-                            onDoubleClick={() => {
-                              const rest = { ...(p.posEquip ?? {}) };
-                              delete rest[it.key];
-                              onEditarPonto?.(p.id, { posEquip: Object.keys(rest).length ? rest : undefined });
-                            }}
-                          >
-                            <title>Arraste para reposicionar · duplo clique: posição padrão</title>
-                          </circle>
-                        </g>
+                        <text
+                          data-camada="MF_NUMERO"
+                          x={x + ca * 3.6} y={y + sa * 3.6 + 0.9}
+                          fontSize={2.6} fontWeight="bold" fill="#000" fontFamily="Arial, sans-serif"
+                          textAnchor={ca > 0.3 ? "start" : ca < -0.3 ? "end" : "middle"}
+                        >
+                          {p.numero!.trim()}
+                        </text>
                       );
-                    })}
+                    })()}
 
                     {/* Esforço (se habilitado) */}
                     {mostraEsf && (
@@ -1327,16 +1419,20 @@ function PainelDireito({
           <line x1={-0.5} y1={-0.5} x2={2} y2={-0.5} stroke="#000" strokeWidth={0.35} strokeDasharray="1.5 0.8" />
           <path d={`M 2 ${-0.5-0.8} A 0.8 0.8 0 0 0 2 ${-0.5+0.8}`} fill="none" stroke="#000" strokeWidth={0.35} />
         </SimbLinha>
+        <SimbLinha dy={69} label="Estai existente">
+          <line x1={-0.5} y1={-0.5} x2={2} y2={-0.5} stroke="#000" strokeWidth={0.35} />
+          <path d={`M 2 ${-0.5-0.8} A 0.8 0.8 0 0 0 2 ${-0.5+0.8}`} fill="none" stroke="#000" strokeWidth={0.35} />
+        </SimbLinha>
       </g>
-      <text x={x + 3} y={by + 84} fontSize={1.8} fill="#888">
+      <text x={x + 3} y={by + 90} fontSize={1.8} fill="#888">
         DIS-NOR-012 rev.08 · Anexo VIII
       </text>
 
       {/* Quadro de materiais */}
-      <text x={x + 3} y={by + 92} fontSize={2.8} fill="#000">
+      <text x={x + 3} y={by + 98} fontSize={2.8} fill="#000">
         Materiais
       </text>
-      <g transform={`translate(${x + 3}, ${by + 96})`}>
+      <g transform={`translate(${x + 3}, ${by + 102})`}>
         {materiais ? (
           <QuadroMateriais w={w - 6} materiais={materiais} />
         ) : (
@@ -1416,6 +1512,7 @@ function QuadroMateriais({ w, materiais }: { w: number; materiais: ResumoMateria
  */
 function BalaoPosto({
   x, y, linhas, reinstalacao, retirada, observacao, pos, dist, onClick, onShiftClick,
+  offset, onArrastar, onReset,
 }: {
   x: number; y: number;
   linhas: string[];
@@ -1426,6 +1523,11 @@ function BalaoPosto({
   dist: number;
   onClick: () => void;
   onShiftClick: () => void;
+  /** Posição livre (centro do balão em relação ao poste, mm de papel). */
+  offset?: { dx: number; dy: number };
+  /** Início do arrasto; recebe o centro atual do balão relativo ao poste. */
+  onArrastar?: (ev: React.PointerEvent, cdx: number, cdy: number) => void;
+  onReset?: () => void;
 }) {
   const fontSize = 2.2;
   const lh = 2.6;        // espaçamento entre linhas dentro do oblongo (mm)
@@ -1467,16 +1569,28 @@ function BalaoPosto({
     { bx: x + offX + bw / 2, by: y + offY / 2 },
     { bx: x - offX - bw / 2, by: y + offY / 2 },
   ];
-  const { bx, by } = configs[pos % 4];
+  let { bx, by } = configs[pos % 4];
+  if (offset) { bx = x + offset.dx; by = y + offset.dy - bh / 2; }
 
-  // Linha de chamada: canto mais próximo do poste
+  // Linha de chamada: canto mais próximo do poste (posição livre: o ponto de contorno mais próximo)
   const leaderCorners = [
     { lx: bx - bw / 2, ly: by + bh },
     { lx: bx + bw / 2, ly: by + bh },
     { lx: bx - bw / 2, ly: by },
     { lx: bx + bw / 2, ly: by },
   ];
-  const { lx, ly } = leaderCorners[pos % 4];
+  let { lx, ly } = leaderCorners[pos % 4];
+  if (offset) {
+    const cand = [
+      ...leaderCorners,
+      { lx: bx, ly: by }, { lx: bx, ly: by + bh }, { lx: bx - bw / 2, ly: by + bh / 2 }, { lx: bx + bw / 2, ly: by + bh / 2 },
+    ];
+    let dMin = Infinity;
+    for (const c of cand) {
+      const d = Math.hypot(c.lx - x, c.ly - y);
+      if (d < dMin) { dMin = d; lx = c.lx; ly = c.ly; }
+    }
+  }
 
   // Y dos textos dentro do oblongo
   const yInst0 = by + paddingV + fontSize;
@@ -1494,9 +1608,11 @@ function BalaoPosto({
   return (
     <g data-camada="MF_BALAO"
       onClick={(e) => { if (e.shiftKey) { e.stopPropagation(); onShiftClick(); } else { onClick(); } }}
-      style={{ cursor: "pointer" }}
+      onPointerDown={(e) => { if (!e.shiftKey) onArrastar?.(e, bx - x, by + bh / 2 - y); }}
+      onDoubleClick={() => onReset?.()}
+      style={{ cursor: "move" }}
     >
-      <title>Clique: mudar posição · Shift+clique: ajustar distância</title>
+      <title>Arraste para posicionar · clique: trocar de canto · Shift+clique: distância · duplo clique: posição padrão</title>
 
       {/* ── Textos acima do oblongo ── */}
 
@@ -1688,12 +1804,16 @@ function SimboloSvg({ nome, x, y, e = 2, sw = 0.4, rot = 0 }: { nome: NomeSimbol
  * ao lado, a observação descrita em campo (ex.: "11200 N1"). Só informação.
  */
 function PosteExistente({
-  x, y, tipo, observacao, pos, dist, onClick, onShiftClick,
+  x, y, tipo, observacao, pos, dist, onClick, onShiftClick, offset, onArrastar, onReset,
 }: {
   x: number; y: number; tipo: TipoPonto; observacao?: string;
   pos: number; dist: number; onClick: () => void; onShiftClick: () => void;
+  offset?: { dx: number; dy: number };
+  onArrastar?: (ev: React.PointerEvent, cdx: number, cdy: number) => void;
+  onReset?: () => void;
 }) {
-  const nomeSimb = simboloDoTipo(tipo);
+  // Transformador existente = poste existente + haste + triângulo (desenhados à parte, como no proposto).
+  const nomeSimb = ehTipoTrafo(tipo) ? "POSTE_CIRC_EXIST" : simboloDoTipo(tipo);
   const simbolo = nomeSimb ? (
     <SimboloSvg nome={nomeSimb} x={x} y={y} e={2} />
   ) : (
@@ -1705,18 +1825,40 @@ function PosteExistente({
   const d = 3.2 + dist * 2.5;
   const dir = pos === 0 || pos === 2;
   const cima = pos === 0 || pos === 1;
-  const tx = dir ? x + d : x - d;
-  const yBase = (i: number) =>
+  let tx = dir ? x + d : x - d;
+  let yBase = (i: number) =>
     cima ? y - d + 0.8 - (linhas.length - 1 - i) * LH : y + d + 1.6 + i * LH;
+  let ancora: "start" | "end" | "middle" = dir ? "start" : "end";
+  // Posição livre: bloco de texto centrado em (x+dx, y+dy), com linha de chamada se ficar longe.
+  const larg = Math.max(0, ...linhas.map((l) => l.length)) * 1.05;
+  const alt = linhas.length * LH;
+  let chamada: { x1: number; y1: number; x2: number; y2: number } | null = null;
+  if (offset) {
+    const cx = x + offset.dx, cy = y + offset.dy;
+    tx = cx; ancora = "middle";
+    yBase = (i) => cy - alt / 2 + LH * 0.8 + i * LH;
+    const px = Math.min(Math.max(x, cx - larg / 2), cx + larg / 2);
+    const py = Math.min(Math.max(y, cy - alt / 2), cy + alt / 2);
+    const dd = Math.hypot(px - x, py - y);
+    if (dd > 3.2) chamada = { x1: x + ((px - x) / dd) * 2, y1: y + ((py - y) / dd) * 2, x2: px, y2: py };
+  }
   return (
     <g data-camada="MF_POSTE_EXISTENTE"
       onClick={(e) => { if (e.shiftKey) { e.stopPropagation(); onShiftClick(); } else { onClick(); } }}
+      onPointerDown={(e) => {
+        if (e.shiftKey || linhas.length === 0) return;
+        const cdx = offset ? offset.dx : (tx + (ancora === "start" ? larg / 2 : ancora === "end" ? -larg / 2 : 0)) - x;
+        const cdy = offset ? offset.dy : (yBase(0) + yBase(linhas.length - 1)) / 2 - 0.6 - y;
+        onArrastar?.(e, cdx, cdy);
+      }}
+      onDoubleClick={() => onReset?.()}
       style={{ cursor: "pointer" }}
     >
-      <title>Clique: mudar posição do texto · Shift+clique: ajustar distância</title>
+      <title>Arraste o texto para posicionar · clique: trocar de canto · Shift+clique: distância · duplo clique: posição padrão</title>
+      {chamada && <line x1={chamada.x1} y1={chamada.y1} x2={chamada.x2} y2={chamada.y2} stroke="#000" strokeWidth={0.2} />}
       {simbolo}
       {linhas.map((l, i) => (
-        <text key={i} data-camada="MF_TEXTO_EXISTENTE" x={tx} y={yBase(i)} fontSize={2} fill="#000" textAnchor={dir ? "start" : "end"}>
+        <text key={i} data-camada="MF_TEXTO_EXISTENTE" x={tx} y={yBase(i)} fontSize={2} fill="#000" textAnchor={ancora}>
           {l}
         </text>
       ))}

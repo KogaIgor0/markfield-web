@@ -91,7 +91,13 @@ export function resumoMateriais(
 
   // Estais instalados (soma na rede).
   let estais = 0;
-  if (esforcos) for (const e of esforcos.postes.values()) estais += e.estais.length;
+  if (esforcos) {
+    for (const p of projeto.pontos) {
+      if (ehTipoExistente(p.tipo)) continue; // estai existente não entra no quantitativo
+      const e = esforcos.postes.get(p.id);
+      if (e) estais += e.estais.length;
+    }
+  }
 
   // Postes por tipo (altura/carga). Sem tipo definido → "—".
   const porTipo = new Map<string, { rotulo: string; n: number }>();

@@ -273,6 +273,11 @@ export interface Ponto {
    * O símbolo fica na ponta da linha (DIS-NOR-012 pág. 82/83). Ausente = posição padrão.
    */
   posEquip?: Partial<Record<"ch" | "pr" | "at", { dx: number; dy: number }>>;
+  /**
+   * Posição LIVRE do balão (poste proposto) ou do texto (poste existente) na prancha, em mm de PAPEL:
+   * centro do balão em relação ao centro do poste. Ausente = usa `balaoPos`/`balaoDist` (cantos).
+   */
+  balaoOffset?: { dx: number; dy: number };
   /** Lado do ramo do transformador/equipamentos na prancha: 0 = lado automático (perpendicular à rede), 1 = lado oposto. */
   trafoGiro?: number;
   /**
