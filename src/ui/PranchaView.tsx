@@ -23,7 +23,7 @@ import {
   type Orientacao,
 } from "../domain/prancha";
 import type { AreaBdgd } from "../domain/model";
-import { gerarDxfPrancha } from "../io/dxfPrancha";
+import { svgParaDxf } from "../io/svgParaDxf";
 import { SIMBOLOS, simboloDoTipo, type NomeSimbolo } from "../domain/simbologia";
 import { acharPoste } from "../domain/postes-catalogo";
 import { baixar } from "../io/exportar";
@@ -301,10 +301,14 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
     );
   }, [mostrarOsmPrancha, buildTiles, zSat]);
 
+  // O DXF é gerado a partir do PRÓPRIO SVG exibido (cópia fiel da prancha na tela / PDF).
   const baixarDxf = () => {
-    const dxf = gerarDxfPrancha({ projeto, esforcos, rotulosEstrutura, materiais, folha, orientacao, escala, areaBdgd });
+    const svgEl = document.querySelector("svg.prancha-svg");
+    if (!svgEl) return;
+    const dxf = svgParaDxf(svgEl);
     const base = (projeto.meta.nome || "projeto").replace(/[^\p{L}\p{N}_-]+/gu, "_");
-    baixar(new Blob([dxf], { type: "application/dxf" }), `${base}-prancha.dxf`);
+    const folhaN = celulas && celulas.length > 1 ? `-folha${(celulaIdx ?? 0) + 1}` : "";
+    baixar(new Blob([dxf], { type: "application/dxf" }), `${base}-prancha${folhaN}.dxf`);
   };
 
   // @page com o tamanho da folha, pra o PDF do navegador sair no tamanho certo.
@@ -465,11 +469,11 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
 
           {/* Fundo + moldura */}
           <rect x={0} y={0} width={W} height={H} fill="#ffffff" />
-          <rect x={moldura.x} y={moldura.y} width={moldura.w} height={moldura.h} fill="none" stroke="#000" strokeWidth={0.5} />
+          <rect data-camada="MF_MOLDURA" x={moldura.x} y={moldura.y} width={moldura.w} height={moldura.h} fill="none" stroke="#000" strokeWidth={0.5} />
 
           {/* Divisórias do painel direito e do carimbo */}
-          <line x1={painel.x} y1={moldura.y} x2={painel.x} y2={carimbo.y} stroke="#000" strokeWidth={0.3} />
-          <line x1={moldura.x} y1={carimbo.y} x2={moldura.x + moldura.w} y2={carimbo.y} stroke="#000" strokeWidth={0.5} />
+          <line data-camada="MF_MOLDURA" x1={painel.x} y1={moldura.y} x2={painel.x} y2={carimbo.y} stroke="#000" strokeWidth={0.3} />
+          <line data-camada="MF_MOLDURA" x1={moldura.x} y1={carimbo.y} x2={moldura.x + moldura.w} y2={carimbo.y} stroke="#000" strokeWidth={0.5} />
 
           {/* --- Área de desenho (rede em escala) --- */}
           <g clipPath="url(#clip-desenho)">
@@ -775,7 +779,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
 
                   const polosAdj = [frontPole, backPole].filter((p): p is PoloAdj => p !== null);
                   return (
-                    <g key="vao-adj">
+                    <g key="vao-adj" data-camada="MF_VAOS">
                       {polosAdj.map((polo, i) => {
                         const mx2 = (px + polo.svgX) / 2;
                         const my2 = (py + polo.svgY) / 2;
@@ -818,6 +822,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                   return (
                     <polyline
                       key={t.id}
+                      data-camada="MF_REDE_EXISTENTE"
                       points={pts}
                       fill="none"
                       stroke="#000"
@@ -831,6 +836,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                 return (
                   <polyline
                     key={t.id}
+                    data-camada="MF_REDE_INSTALAR"
                     points={pts}
                     fill="none"
                     stroke="#000"
@@ -849,7 +855,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                 if (!e || e.estais.length === 0) return null;
                 const [px, py] = toSvg(p.wgs84);
                 return (
-                  <g key={`estai-${p.id}`}>
+                  <g key={`estai-${p.id}`} data-camada="MF_ESTAI">
                     {e.estais.map((es) => {
                       const [ax, ay] = toSvg(es.ate);
                       // Direção poste → âncora (normalizada)
@@ -999,7 +1005,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                 const b2x = bmx - TB * txUx,  b2y = bmy - TB * txUy; // extremo esquerdo
 
                 return (
-                  <g key={`pt-${p.id}`}>
+                  <g key={`pt-${p.id}`} data-camada="MF_POSTE_INSTALAR">
                     {/* Símbolo do poste — DIS-NOR-012 Anexo VIII, r=2 mm */}
                     {trafo ? (
                       /* Transformador "a instalar" — DIS-NOR-012 Anexo VIII:
@@ -1065,7 +1071,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
 
                     {/* Esforço (se habilitado) */}
                     {mostraEsf && (
-                      <text x={x + 1.6} y={y + 4} fontSize={2} fill="#333">
+                      <text data-camada="MF_ESFORCO" x={x + 1.6} y={y + 4} fontSize={2} fill="#333">
                         {Math.round(e!.esforcoDaN)} daN
                       </text>
                     )}
@@ -1126,7 +1132,7 @@ function PainelDireito({
   const bx = x + 6; // início da barra de escala
   const by = y + 30;
   return (
-    <g>
+    <g data-camada="MF_LEGENDA">
       {/* Norte */}
       <g>
         <line x1={cx} y1={y + 5} x2={cx} y2={y + 15} stroke="#000" strokeWidth={0.5} />
@@ -1351,7 +1357,7 @@ function BalaoPosto({
   const yAcima = (i: number) => by - gapAcima - (nAcima - 1 - i) * aboveLh;
 
   return (
-    <g
+    <g data-camada="MF_BALAO"
       onClick={(e) => { if (e.shiftKey) { e.stopPropagation(); onShiftClick(); } else { onClick(); } }}
       style={{ cursor: "pointer" }}
     >
@@ -1479,7 +1485,7 @@ function TrechoVao({
   const bh = 3.2;
 
   return (
-    <g transform={`rotate(${angle}, ${mx}, ${my})`}>
+    <g data-camada="MF_VAOS" transform={`rotate(${angle}, ${mx}, ${my})`}>
       {/* Label do cabo: acima da linha, próximo (offset 3 mm) */}
       <rect
         x={mx - bw / 2} y={my - 3 - bh}
@@ -1514,7 +1520,7 @@ function TrechoVao({
 /** Símbolo da norma (DIS-NOR-012 Anexo VIII) em SVG — mesmas primitivas do DXF. `e` = mm por unidade. */
 function SimboloSvg({ nome, x, y, e = 2, sw = 0.4 }: { nome: NomeSimbolo; x: number; y: number; e?: number; sw?: number }) {
   return (
-    <g>
+    <g data-simbolo={nome} data-cx={x} data-cy={y} data-e={e}>
       {SIMBOLOS[nome].map((pr, i) => {
         if (pr.k === "c")
           return <circle key={i} cx={x + (pr.cx ?? 0) * e} cy={y - (pr.cy ?? 0) * e} r={pr.r * e} fill="#fff" stroke="#000" strokeWidth={sw} />;
@@ -1556,14 +1562,14 @@ function PosteExistente({
   const yBase = (i: number) =>
     cima ? y - d + 0.8 - (linhas.length - 1 - i) * LH : y + d + 1.6 + i * LH;
   return (
-    <g
+    <g data-camada="MF_POSTE_EXISTENTE"
       onClick={(e) => { if (e.shiftKey) { e.stopPropagation(); onShiftClick(); } else { onClick(); } }}
       style={{ cursor: "pointer" }}
     >
       <title>Clique: mudar posição do texto · Shift+clique: ajustar distância</title>
       {simbolo}
       {linhas.map((l, i) => (
-        <text key={i} x={tx} y={yBase(i)} fontSize={2} fill="#000" textAnchor={dir ? "start" : "end"}>
+        <text key={i} data-camada="MF_TEXTO_EXISTENTE" x={tx} y={yBase(i)} fontSize={2} fill="#000" textAnchor={dir ? "start" : "end"}>
           {l}
         </text>
       ))}
@@ -1577,7 +1583,7 @@ function Carimbo({ x, y, w, h, projeto, escala }: { x: number; y: number; w: num
   // Divisão: espaço reservado do carimbo (esq.) | espaço de aprovação (dir.).
   const divX = x + w * 0.62;
   return (
-    <g>
+    <g data-camada="MF_CARIMBO">
       {/* Divisória carimbo | aprovação */}
       <line x1={divX} y1={y} x2={divX} y2={y + h} stroke="#000" strokeWidth={0.3} />
 

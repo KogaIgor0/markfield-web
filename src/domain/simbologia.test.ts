@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { TIPOS_PONTO_CONHECIDOS } from "./model";
 import { SIMBOLOS, codigoPosteNorma, simboloDoTipo } from "./simbologia";
-import { gerarDxfPrancha } from "../io/dxfPrancha";
-import type { Projeto } from "./model";
 
 describe("simbologia DIS-NOR-012", () => {
   it("todo tipo de rede tem símbolo; genérico/outro não", () => {
@@ -21,20 +19,5 @@ describe("simbologia DIS-NOR-012", () => {
     expect(codigoPosteNorma(11, 400, false)).toBe("11400");
     expect(codigoPosteNorma(11, 1000, false)).toBe("111000");
     expect(codigoPosteNorma(9, 300, true)).toBe("9300D");
-  });
-  it("DXF da prancha traz LTYPE tracejado e BLOCKS dos símbolos usados", () => {
-    const projeto = {
-      meta: { nome: "t", tipoRede: "compacta" },
-      pontos: [
-        { id: "a", tipo: "postePropostoo", wgs84: { lat: -23, lng: -47 }, numero: "1" },
-        { id: "b", tipo: "posteCircularExistente", wgs84: { lat: -23.0005, lng: -47.0005 }, observacao: "11400 N1" },
-      ],
-      trechos: [],
-    } as unknown as Projeto;
-    const dxf = gerarDxfPrancha({ projeto, esforcos: null, rotulosEstrutura: new Map(), materiais: null, folha: "A3", orientacao: "paisagem", escala: 1000 });
-    expect(dxf).toContain("MF_TRACEJADA");
-    expect(dxf).toContain("POSTE_CIRC_INSTALAR");
-    expect(dxf).toContain("POSTE_CIRC_EXIST");
-    expect(dxf).toContain("INSERT");
   });
 });

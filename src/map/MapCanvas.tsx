@@ -319,12 +319,11 @@ const COR_TIPO: maplibregl.ExpressionSpecification = [
   "#38bdf8",
   "generico",
   "#9e9e9e",
-  // Rede existente (adendo v1.1.8): tons claros — o contorno/forma vem do símbolo.
-  "transformadorExistente",
-  "#bae6fd",
-  ["posteCircularExistente", "posteDuploTExistente", "posteMadeira", "chaveFusivelExistente"],
-  "#e2e8f0",
-  "#e5e7eb",
+  // Rede existente (adendo v1.1.8): bolinha CINZA, sem símbolo — só os projetados
+  // (laranja) são destaque; o desenho da simbologia fica na prancha.
+  ["transformadorExistente", "posteCircularExistente", "posteDuploTExistente", "posteMadeira", "chaveFusivelExistente"],
+  "#9e9e9e",
+  "#9e9e9e",
 ];
 
 /** Tipos (adendo v1.1.8) que ganham um símbolo desenhado por cima do círculo. */
@@ -2589,7 +2588,8 @@ function desenharProjeto(
     id: LYR.pontosSimbolo,
     type: "symbol",
     source: SRC.pontos,
-    filter: ["in", ["get", "tipo"], ["literal", [...TIPOS_COM_SIMBOLO]]],
+    // Símbolo no mapa só para o que é PROJETADO; existentes = bolinha cinza.
+    filter: ["in", ["get", "tipo"], ["literal", ["posteDuploTProposto", "chaveFusivelProposta"]]],
     layout: {
       "icon-image": ["concat", "mkf-sym-", ["get", "tipo"]],
       "icon-allow-overlap": true,
