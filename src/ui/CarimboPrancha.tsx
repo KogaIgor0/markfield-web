@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import type { DadosPrancha, Ponto, Projeto } from "../domain/model";
-import { RAIOS_M } from "../domain/situacao";
+import { RAIOS_M, lerCoordenada } from "../domain/situacao";
 import { rotuloTipo } from "../domain/model";
 import { quebrarObservacao } from "../domain/observacao";
 
@@ -214,10 +214,12 @@ async function lerLogo(file: File): Promise<{ nome: string; dataUrl: string }> {
   return { nome: file.name, dataUrl: cv.toDataURL(png ? "image/png" : "image/jpeg", 0.88) };
 }
 
-export function DadosPranchaModal({ inicial, pontos, onSalvar, onFechar }: {
+export function DadosPranchaModal({ inicial, pontos, onSalvar, onEscolherNoMapa, onFechar }: {
   inicial?: DadosPrancha;
   pontos: Ponto[];
   onSalvar: (d: DadosPrancha) => void;
+  /** Salva o que está digitado e vai para o mapa escolher o ponto de referência (marco). */
+  onEscolherNoMapa?: (d: DadosPrancha) => void;
   onFechar: () => void;
 }) {
   const padrao = useRef(lerPadraoPrancha()).current;
@@ -229,6 +231,18 @@ export function DadosPranchaModal({ inicial, pontos, onSalvar, onFechar }: {
     logo: inicial?.logo ?? padrao.logo,
   }));
   const [erro, setErro] = useState("");
+  const ref0 = inicial?.situacao?.referencia;
+  const [refNome, setRefNome] = useState(ref0?.nome ?? "");
+  const [refCoord, setRefCoord] = useState(ref0 ? `${ref0.lat.toFixed(6)}, ${ref0.lng.toFixed(6)}` : "");
+  const coordOk = refCoord.trim() === "" || lerCoordenada(refCoord) !== null;
+  /** Dados finais: junta o marco digitado (se a coordenada for válida). */
+  const finais = (): DadosPrancha => {
+    const c = lerCoordenada(refCoord);
+    const sit = { ...dados.situacao };
+    if (c) sit.referencia = { ...c, nome: refNome.trim() || undefined };
+    else delete sit.referencia;
+    return { ...dados, situacao: sit };
+  };
   const arq = useRef<HTMLInputElement>(null);
   const usouPadrao = !inicial?.responsavel && !!padrao.responsavel;
 
@@ -290,7 +304,7 @@ export function DadosPranchaModal({ inicial, pontos, onSalvar, onFechar }: {
             </label>
             <div className="dp-campos">
               <label>
-                <span>Ponto de referência (centro da planta e do QR)</span>
+                <span>Ponto do projeto a localizar (destino do trajeto e do QR)</span>
                 <select
                   value={dados.situacao?.pontoId ?? ""}
                   onChange={(e) => setDados((d) => ({ ...d, situacao: { ...d.situacao, pontoId: e.target.value || undefined } }))}
@@ -304,9 +318,10 @@ export function DadosPranchaModal({ inicial, pontos, onSalvar, onFechar }: {
                 </select>
               </label>
               <label>
-                <span>Raio da planta</span>
+                <span>Raio da planta (usado só quando não há ponto de referência)</span>
                 <select
                   value={String(dados.situacao?.raioM ?? "")}
+                  disabled={refCoord.trim() !== ""}
                   onChange={(e) => setDados((d) => ({ ...d, situacao: { ...d.situacao, raioM: e.target.value ? Number(e.target.value) : undefined } }))}
                 >
                   <option value="">Automático (cobre a rede nova)</option>
@@ -315,6 +330,27 @@ export function DadosPranchaModal({ inicial, pontos, onSalvar, onFechar }: {
                   ))}
                 </select>
               </label>
+              <label>
+                <span>Ponto de referência (marco): nome</span>
+                <input value={refNome} placeholder="ex.: Igreja Matriz, Posto Shell" onChange={(e) => setRefNome(e.target.value)} />
+              </label>
+              <label>
+                <span>Coordenada do marco (cole do Google Maps: lat, lng)</span>
+                <input value={refCoord} placeholder="-22.433900, -46.812300" onChange={(e) => setRefCoord(e.target.value)} style={coordOk ? undefined : { borderColor: "#b3261e" }} />
+              </label>
+            </div>
+            <div className="dp-logo-acoes" style={{ marginTop: 8 }}>
+              {onEscolherNoMapa && (
+                <button className="dp-btn" onClick={() => onEscolherNoMapa(finais())}>Escolher o marco no mapa…</button>
+              )}
+              {refCoord.trim() !== "" && (
+                <button className="dp-btn" onClick={() => { setRefCoord(""); setRefNome(""); }}>Remover marco</button>
+              )}
+              <small>
+                {coordOk
+                  ? "A planta mostra o trajeto do marco até a obra. Sem marco, ela fica centrada na obra."
+                  : "Coordenada inválida — use o formato: -22.433900, -46.812300"}
+              </small>
             </div>
           </fieldset>
           {CAMPOS.map((g) => (
@@ -338,9 +374,11 @@ export function DadosPranchaModal({ inicial, pontos, onSalvar, onFechar }: {
           <button className="dp-btn" onClick={onFechar}>Cancelar</button>
           <button
             className="dp-btn dp-ok"
+            disabled={!coordOk}
             onClick={() => {
-              gravarPadraoPrancha(dados);
-              onSalvar(dados);
+              const f = finais();
+              gravarPadraoPrancha(f);
+              onSalvar(f);
             }}
           >
             Aplicar na prancha

@@ -3,7 +3,8 @@ import qrcode from "qrcode-generator";
 import type { LatLng, Ponto, Projeto } from "../domain/model";
 import { ehTipoExistente } from "../domain/model";
 import { trechoEhExistente } from "../domain/trechos";
-import { linkMapa, projecaoLocal } from "../domain/situacao";
+import { linkMapa, projecaoLocal, type GeometriaPlanta } from "../domain/situacao";
+import { cardeal } from "./FolhaCalculo";
 import { paraUtm } from "../geo/utm";
 import { ESRI_MAXZOOM } from "../config";
 
@@ -49,7 +50,7 @@ export function QrSvg({ texto, x, y, lado }: { texto: string; x: number; y: numb
 
 export const PLANTA_LADO = 46; // mm (inset quadrado)
 /** Altura total do bloco (título + inset + legenda), mm. */
-export const PLANTA_H = 5 + PLANTA_LADO + 8;
+export const PLANTA_H = 5 + PLANTA_LADO + 11;
 
 /** Tiles de satélite que cobrem o quadrado de ±R em volta de `ref`. Coordenadas em mm dentro do inset. */
 function tilesInset(ref: LatLng, raioM: number, lado: number) {
@@ -99,35 +100,43 @@ function passoBarraM(raioM: number): number {
 }
 
 export function PlantaSituacao({
-  x, y, w, projeto, pontoRef: ref, raioM,
+  x, y, w, projeto, destinoPt, geo,
 }: {
-  x: number; y: number; w: number; projeto: Projeto; pontoRef: Ponto; raioM: number;
+  x: number; y: number; w: number; projeto: Projeto; destinoPt: Ponto; geo: GeometriaPlanta;
 }) {
   const lado = PLANTA_LADO;
+  const raioM = geo.raioM;
   const ix = x + 3, iy = y + 5; // canto do inset
   const k = lado / (2 * raioM);
-  const f = useMemo(() => projecaoLocal(ref.wgs84), [ref]);
+  const f = useMemo(() => projecaoLocal(geo.centro), [geo.centro]);
   const mm = (c: LatLng): [number, number] => {
     const q = f(c);
     return [ix + lado / 2 + q.x * k, iy + lado / 2 - q.y * k];
   };
-  const tiles = useMemo(() => tilesInset(ref.wgs84, raioM, lado), [ref, raioM, lado]);
+  const tiles = useMemo(() => tilesInset(geo.centro, raioM, lado), [geo.centro, raioM, lado]);
   const porId = useMemo(() => new Map(projeto.pontos.map((p) => [p.id, p])), [projeto]);
-  const utm = useMemo(() => paraUtm(ref.wgs84), [ref]);
+  const utm = useMemo(() => paraUtm(geo.destino), [geo.destino]);
   const passo = passoBarraM(raioM);
   const barra = passo * k;
   const idClip = "clip-planta-situacao";
-  const rotRef = `${ref.numero ? "P" + ref.numero : "ponto"}`;
+  const rotDestino = destinoPt.numero ? "P" + destinoPt.numero : "ponto";
   const qx = x + w - 3 - 22;
+  const [dx, dy] = mm(geo.destino);
+  const ref = geo.referencia;
+  const [rx, ry] = ref ? mm(ref) : [0, 0];
 
   const linhas: { id: string; pts: [number, number][]; existente: boolean }[] = projeto.trechos.flatMap((t) => {
-    const geo: LatLng[] | undefined =
+    const geoT: LatLng[] | undefined =
       t.caminho && t.caminho.length > 1
         ? t.caminho
-        : [t.dePontoId && porId.get(t.dePontoId)?.wgs84, t.aPontoId && porId.get(t.aPontoId)?.wgs84].filter(Boolean) as LatLng[];
-    if (!geo || geo.length < 2) return [];
-    return [{ id: t.id, pts: geo.map(mm), existente: trechoEhExistente(t, porId) }];
+        : ([t.dePontoId && porId.get(t.dePontoId)?.wgs84, t.aPontoId && porId.get(t.aPontoId)?.wgs84].filter(Boolean) as LatLng[]);
+    if (!geoT || geoT.length < 2) return [];
+    return [{ id: t.id, pts: geoT.map(mm), existente: trechoEhExistente(t, porId) }];
   });
+  const fmtDist = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(2).replace(".", ",")} km` : `${Math.round(m)} m`);
+  // Rótulo do marco: do lado oposto ao destino, sem sair do quadro
+  const rotRefAncora = rx > ix + lado / 2 ? "end" : "start";
+  const nomeRef = (ref?.nome || "Ponto de referência").slice(0, 26);
 
   return (
     <g data-camada="MF_PLANTA_SITUACAO">
@@ -158,29 +167,47 @@ export function PlantaSituacao({
             ? <circle key={p.id} cx={px} cy={py} r={0.45} fill="#fff" stroke="#000" strokeWidth={0.12} />
             : <circle key={p.id} cx={px} cy={py} r={0.55} fill="#e01818" stroke="#fff" strokeWidth={0.12} />;
         })}
-        {/* marcador do ponto de referência */}
-        <circle cx={ix + lado / 2} cy={iy + lado / 2} r={2.2} fill="none" stroke="#ffe600" strokeWidth={0.5} />
-        <circle cx={ix + lado / 2} cy={iy + lado / 2} r={0.7} fill="#ffe600" stroke="#000" strokeWidth={0.15} />
+        {/* trajeto marco → ponto do projeto */}
+        {ref && (
+          <g>
+            <line x1={rx} y1={ry} x2={dx} y2={dy} stroke="#000" strokeWidth={1.3} />
+            <line x1={rx} y1={ry} x2={dx} y2={dy} stroke="#ffe600" strokeWidth={0.7} strokeDasharray="2.2 1.2" />
+            {/* marco: losango azul */}
+            <polygon points={`${rx},${ry - 2.2} ${rx + 1.8},${ry} ${rx},${ry + 2.2} ${rx - 1.8},${ry}`} fill="#1a4fd6" stroke="#fff" strokeWidth={0.3} />
+            <text x={rx + (rotRefAncora === "start" ? 2.8 : -2.8)} y={ry + 0.7} fontSize={1.9} fontWeight="bold" textAnchor={rotRefAncora} fill="#fff" stroke="#000" strokeWidth={0.5} paintOrder="stroke">
+              {nomeRef}
+            </text>
+          </g>
+        )}
+        {/* ponto do projeto */}
+        <circle cx={dx} cy={dy} r={2.2} fill="none" stroke="#ffe600" strokeWidth={0.5} />
+        <circle cx={dx} cy={dy} r={0.7} fill="#ffe600" stroke="#000" strokeWidth={0.15} />
+        <text x={dx + 3} y={dy - 2.4} fontSize={1.9} fontWeight="bold" fill="#fff" stroke="#000" strokeWidth={0.5} paintOrder="stroke">{`OBRA ${rotDestino}`}</text>
         {/* norte */}
         <polygon points={`${ix + lado - 4},${iy + 2} ${ix + lado - 5.2},${iy + 5.4} ${ix + lado - 2.8},${iy + 5.4}`} fill="#fff" stroke="#000" strokeWidth={0.15} />
         <text x={ix + lado - 4} y={iy + 8.2} fontSize={2} textAnchor="middle" fill="#fff" fontWeight="bold">N</text>
         {/* barra de escala */}
         <rect x={ix + 1.5} y={iy + lado - 5.5} width={barra + 5} height={4.2} fill="#fff" fillOpacity={0.75} stroke="none" />
         <line x1={ix + 3} y1={iy + lado - 3} x2={ix + 3 + barra} y2={iy + lado - 3} stroke="#000" strokeWidth={0.5} />
-        <text x={ix + 3 + barra / 2} y={iy + lado - 3.9} fontSize={1.6} textAnchor="middle" fill="#000">{passo} m</text>
+        <text x={ix + 3 + barra / 2} y={iy + lado - 3.9} fontSize={1.6} textAnchor="middle" fill="#000">{fmtDist(passo)}</text>
       </g>
       <rect x={ix} y={iy} width={lado} height={lado} fill="none" stroke="#000" strokeWidth={0.3} />
-      <text x={ix} y={iy + lado + 3.4} fontSize={1.6} fill="#555">
-        {`Raio ${raioM} m · sem escala · imagem Esri World Imagery`}
-      </text>
+      {ref && geo.distM !== undefined && geo.azimute !== undefined ? (
+        <text x={ix} y={iy + lado + 3.4} fontSize={1.9} fontWeight="bold" fill="#000">
+          {`${nomeRef} → obra: ${fmtDist(geo.distM)} em linha reta · az ${Math.round(geo.azimute)}° (${cardeal(geo.azimute)})`}
+        </text>
+      ) : (
+        <text x={ix} y={iy + lado + 3.4} fontSize={1.8} fill="#555">{`Raio ${raioM} m · centrada na obra`}</text>
+      )}
+      <text x={ix} y={iy + lado + 6.6} fontSize={1.5} fill="#666">sem escala · imagem Esri World Imagery</text>
 
-      {/* QR + dados do ponto de referência */}
-      <text x={qx} y={iy + 1.4} fontSize={1.5} fontWeight="bold" fill="#000">PONTO DE REFERÊNCIA</text>
-      <QrSvg texto={linkMapa(ref.wgs84)} x={qx} y={iy + 2.4} lado={22} />
+      {/* QR de localização da OBRA + dados do ponto */}
+      <text x={qx} y={iy + 1.4} fontSize={1.5} fontWeight="bold" fill="#000">LOCALIZAÇÃO DA OBRA</text>
+      <QrSvg texto={linkMapa(geo.destino)} x={qx} y={iy + 2.4} lado={22} />
       {[
-        rotRef,
-        ref.wgs84.lat.toFixed(6),
-        ref.wgs84.lng.toFixed(6),
+        rotDestino,
+        geo.destino.lat.toFixed(6),
+        geo.destino.lng.toFixed(6),
         `UTM ${utm.zone}${utm.hemisphere === "S" ? "S" : "N"}`,
         `E ${Math.round(utm.easting)}`,
         `N ${Math.round(utm.northing)}`,

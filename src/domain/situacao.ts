@@ -65,3 +65,53 @@ export function raioPlantaM(projeto: Projeto, ref: LatLng): number {
 export function situacaoAtiva(projeto: Projeto): boolean {
   return !projeto.meta.dadosPrancha?.situacao?.ocultar && projeto.pontos.length > 0;
 }
+
+// --------------------------------------------------------------------------
+// Geometria da planta: do ponto de referência (marco) até o ponto do projeto
+// --------------------------------------------------------------------------
+
+export interface GeometriaPlanta {
+  /** Centro do quadro da planta. */
+  centro: LatLng;
+  /** Meio-lado do quadro (m). */
+  raioM: number;
+  /** Ponto do projeto (destino). */
+  destino: LatLng;
+  /** Marco escolhido pelo usuário (origem do trajeto), se houver. */
+  referencia?: { lat: number; lng: number; nome?: string };
+  /** Distância em linha reta marco → destino (m) e azimute (°, 0=N). */
+  distM?: number;
+  azimute?: number;
+}
+
+/** Azimute (° 0=N, horário) de `a` para `b`, em projeção local. */
+export function azimuteEntre(a: LatLng, b: LatLng): number {
+  const q = projecaoLocal(a)(b);
+  return (((Math.atan2(q.x, q.y) * 180) / Math.PI) % 360 + 360) % 360;
+}
+
+/**
+ * Com marco: o quadro enquadra marco + destino (centro no meio, folga de 35%).
+ * Sem marco: centrado no destino, com o raio escolhido/automático.
+ */
+export function geometriaPlanta(projeto: Projeto, destinoPt: Ponto): GeometriaPlanta {
+  const destino = destinoPt.wgs84;
+  const ref = projeto.meta.dadosPrancha?.situacao?.referencia;
+  if (ref && Number.isFinite(ref.lat) && Number.isFinite(ref.lng)) {
+    const f = projecaoLocal(destino);
+    const q = f({ lat: ref.lat, lng: ref.lng }); // marco relativo ao destino
+    const centro = { lat: destino.lat + q.y / 2 / M_POR_GRAU_LAT, lng: destino.lng + q.x / 2 / (M_POR_GRAU_LNG_EQ * Math.cos((destino.lat * Math.PI) / 180)) };
+    const raioM = Math.max(120, (Math.max(Math.abs(q.x), Math.abs(q.y)) / 2) * 1.35 + 40);
+    return { centro, raioM, destino, referencia: ref, distM: Math.hypot(q.x, q.y), azimute: azimuteEntre({ lat: ref.lat, lng: ref.lng }, destino) };
+  }
+  return { centro: destino, raioM: raioPlantaM(projeto, destino), destino };
+}
+
+/** Lê "lat, lng" (aceita vírgula decimal e o formato copiado do Google Maps). */
+export function lerCoordenada(texto: string): { lat: number; lng: number } | null {
+  const nums = texto.replace(/;/g, " ").match(/-?\d+(?:[.,]\d+)?/g);
+  if (!nums || nums.length < 2) return null;
+  const [lat, lng] = nums.slice(0, 2).map((n) => Number(n.replace(",", ".")));
+  if (!(Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) return null;
+  return { lat, lng };
+}

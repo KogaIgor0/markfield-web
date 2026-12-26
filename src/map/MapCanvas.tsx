@@ -169,7 +169,7 @@ function esc(s: unknown): string {
   );
 }
 
-export type Modo = "selecionar" | "ligar" | "medir" | "inserir" | { adicionar: TipoPonto };
+export type Modo = "selecionar" | "ligar" | "medir" | "inserir" | "referencia" | { adicionar: TipoPonto };
 
 interface MapCanvasProps {
   projeto?: Projeto | null;
@@ -206,6 +206,8 @@ interface MapCanvasProps {
   /** Pontos da régua de medição (modo "medir"). */
   medicao?: LatLng[];
   onMedirPonto?: (wgs84: LatLng) => void;
+  /** Modo "referencia": clique escolhe o marco da planta de situação. */
+  onEscolherReferencia?: (wgs84: LatLng) => void;
   /** Mostra as fotos no mapa (podem poluir a análise). */
   mostrarFotos?: boolean;
   /** Mostra o número do poste como rótulo permanente (E-06). */
@@ -859,6 +861,10 @@ export function MapCanvas(props: MapCanvasProps) {
         propsRef.current.onMedirPonto?.({ lat: e.lngLat.lat, lng: e.lngLat.lng });
         return;
       }
+      if (m === "referencia") {
+        propsRef.current.onEscolherReferencia?.({ lat: e.lngLat.lat, lng: e.lngLat.lng });
+        return;
+      }
       if (typeof m === "object") {
         propsRef.current.onAdicionarPonto?.({ lat: e.lngLat.lat, lng: e.lngLat.lng });
         return;
@@ -1059,7 +1065,7 @@ export function MapCanvas(props: MapCanvasProps) {
     const map = mapRef.current;
     if (!map) return;
     map.getCanvas().style.cursor =
-      typeof modo === "object" || modo === "ligar" || modo === "medir" || modo === "inserir"
+      typeof modo === "object" || modo === "ligar" || modo === "medir" || modo === "inserir" || modo === "referencia"
         ? "crosshair"
         : "";
   }, [modo]);

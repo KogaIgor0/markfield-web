@@ -625,9 +625,14 @@ export interface DadosPrancha {
   situacao?: {
     /** true = não mostrar a planta de situação nem os QR codes. */
     ocultar?: boolean;
-    /** Ponto de referência (id). Ausente = automático (1º transformador novo). */
+    /** Ponto DO PROJETO a localizar (id) — o destino do QR. Ausente = automático (1º transformador novo). */
     pontoId?: string;
-    /** Raio da planta (m). Ausente = automático (cobre a rede nova). */
+    /**
+     * Ponto de referência (marco: igreja, cruzamento…) escolhido pelo usuário. A planta de
+     * situação mostra o trajeto desse marco até o ponto do projeto.
+     */
+    referencia?: { lat: number; lng: number; nome?: string };
+    /** Raio da planta (m) quando NÃO há ponto de referência. Ausente = automático. */
     raioM?: number;
   };
 }

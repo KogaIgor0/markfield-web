@@ -4,9 +4,9 @@ import type { LatLng, Ponto, Projeto, TipoPonto } from "../domain/model";
 import { ehTipoExistente, ehTipoNumerado, ehTipoTrafo } from "../domain/model";
 import type { DadosPrancha } from "../domain/model";
 import { Carimbo, CaixaLogo, DadosPranchaModal, LOGO_TOTAL } from "./CarimboPrancha";
-import { PlantaSituacao, PLANTA_H, QrSvg } from "./PlantaSituacao";
+import { PlantaSituacao, PLANTA_H } from "./PlantaSituacao";
 import { FolhaCalculo, paginarCalculo } from "./FolhaCalculo";
-import { linkMapa, pontoReferencia, raioPlantaM, situacaoAtiva } from "../domain/situacao";
+import { geometriaPlanta, pontoReferencia, situacaoAtiva } from "../domain/situacao";
 import { quebrarObservacao } from "../domain/observacao";
 import { posicaoTextoPonto } from "../domain/posicaoTexto";
 import { trechoEhExistente } from "../domain/trechos";
@@ -59,6 +59,8 @@ interface Props {
   onEditarPonto?: (id: string, patch: PatchPonto) => void;
   /** Grava os dados do carimbo (cliente, obra, responsável, concessionária, logotipo). */
   onEditarDados?: (dados: DadosPrancha) => void;
+  /** Fecha a prancha e deixa o usuário clicar no mapa para escolher o ponto de referência (marco). */
+  onEscolherReferencia?: () => void;
   /** Área BDGD do projeto (rede existente) para desenhar na prancha. */
   areaBdgd?: AreaBdgd;
 }
@@ -68,7 +70,7 @@ type EscalaModo = "auto" | number;
 /** Pixels CSS por milímetro (padrão CSS: 96 px/inch, 1 inch = 25,4 mm). */
 const MM_TO_PX = 96 / 25.4;
 
-export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, onFechar, onEditarPonto, onEditarDados, areaBdgd }: Props) {
+export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, onFechar, onEditarPonto, onEditarDados, onEscolherReferencia, areaBdgd }: Props) {
   const [dadosAberto, setDadosAberto] = useState(false);
   /** null = folha da planta; número = página da memória de cálculo (0-based). */
   const [pagCalc, setPagCalc] = useState<number | null>(null);
@@ -269,7 +271,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
 
   // Planta de situação + QR (ponto de referência escolhido em "Dados da prancha").
   const refSit = useMemo(() => (situacaoAtiva(projeto) ? pontoReferencia(projeto) : undefined), [projeto]);
-  const raioSit = useMemo(() => (refSit ? raioPlantaM(projeto, refSit.wgs84) : 0), [projeto, refSit]);
+  const geoSit = useMemo(() => (refSit ? geometriaPlanta(projeto, refSit) : null), [projeto, refSit]);
 
   // Helper: gera grid de tiles raster para uma fonte qualquer no zoom correto.
   const buildTiles = useCallback((
@@ -555,6 +557,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
           inicial={projeto.meta.dadosPrancha}
           pontos={projeto.pontos}
           onSalvar={(d) => { onEditarDados?.(d); setDadosAberto(false); }}
+          onEscolherNoMapa={onEscolherReferencia ? (d) => { onEditarDados?.(d); setDadosAberto(false); onEscolherReferencia(); } : undefined}
           onFechar={() => setDadosAberto(false)}
         />
       )}
@@ -1131,95 +1134,44 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                 );
               })}
 
-            {/* Resultante R: vetor azul no poste que precisa de estai (ou já tem), no sentido para onde a rede puxa;
-                o estai fica no sentido OPOSTO. Comprimento ilustrativo (limitado), o valor vai no rótulo. */}
+            {/* Resultante R: vetor azul em TODO poste novo com resultante (e nos existentes com estai), no sentido
+                para onde a rede puxa o poste; o estai fica no sentido OPOSTO. Comprimento só ilustrativo (curto);
+                o valor vai no rótulo. */}
             {bbox && esforcos && mostrarEsforco &&
               projeto.pontos.map((p) => {
                 const e = esforcos.postes.get(p.id);
                 if (!e || e.azimuteEsforco === undefined || e.esforcoDaN < 1) return null;
-                if (!(e.precisaEstai || e.estais.length > 0)) return null;
+                if (ehTipoExistente(p.tipo) && e.estais.length === 0) return null;
                 const [px, py] = toSvg(p.wgs84);
                 const az = e.azimuteEsforco;
                 const ar = (az * Math.PI) / 180;
                 const ux = Math.sin(ar), uy = -Math.cos(ar);
-                const comp = Math.min(22, Math.max(10, e.esforcoDaN * 0.03));
-                const ini = 2.6, fim = ini + comp;
+                const comp = Math.min(9, 4.5 + e.esforcoDaN * 0.006);
+                const ini = 2.4, fim = ini + comp;
                 const x1 = px + ux * ini, y1 = py + uy * ini;
                 const x2 = px + ux * fim, y2 = py + uy * fim;
-                const hx = px + ux * (fim - 2.4), hy = py + uy * (fim - 2.4);
+                const hx = px + ux * (fim - 1.8), hy = py + uy * (fim - 1.8);
                 const cardeal = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(az / 45) % 8];
-                // Rótulo ao LADO da seta (perpendicular), para não cair em cima do condutor.
-                let nx = -uy, ny = ux;
-                if (nx < -0.3 || (Math.abs(nx) <= 0.3 && ny < 0)) { nx = -nx; ny = -ny; }
-                const mx = px + ux * (fim - 1.5), my = py + uy * (fim - 1.5); // perto da ponta: longe dos equipamentos do poste
-                const lx = mx + nx * 1.9, ly = my + ny * 1.9;
-                const ancora = nx > 0.3 ? "start" : nx < -0.3 ? "end" : "middle";
-                const lyBase = ny > 0.5 ? ly + 2.2 : ny < -0.5 ? ly - 2.6 : ly - 0.4;
+                // Rótulo ALÉM da ponta da seta (longe dos equipamentos do poste), com contorno branco
+                // para continuar legível por cima do condutor.
+                const vertical = Math.abs(uy) > 0.5;
+                const lx = x2 + ux * 1.6;
+                const ancora = vertical ? "middle" : ux > 0 ? "start" : "end";
+                const l1 = vertical ? (uy < 0 ? y2 - 4.6 : y2 + 3.4) : y2 - 0.2;
+                const l2 = l1 + 2;
                 return (
                   <g key={`vet-${p.id}`} data-camada="MF_VETOR_R">
-                    <line x1={x1} y1={y1} x2={hx} y2={hy} stroke="#1a4fd6" strokeWidth={0.5} />
-                    <polygon points={`${x2},${y2} ${hx - uy * 1.0},${hy + ux * 1.0} ${hx + uy * 1.0},${hy - ux * 1.0}`} fill="#1a4fd6" stroke="none" />
-                    <text x={lx} y={lyBase} fontSize={2.1} fontWeight="bold" fill="#1a4fd6" textAnchor={ancora}>
-                      {`R = ${Math.round(e.esforcoDaN)} daN`}
+                    <line x1={x1} y1={y1} x2={hx} y2={hy} stroke="#1a4fd6" strokeWidth={0.4} />
+                    <polygon points={`${x2},${y2} ${hx - uy * 0.75},${hy + ux * 0.75} ${hx + uy * 0.75},${hy - ux * 0.75}`} fill="#1a4fd6" stroke="none" />
+                    <text x={lx} y={l1} fontSize={1.8} fontWeight="bold" fill="#1a4fd6" stroke="#fff" strokeWidth={0.7} paintOrder="stroke" textAnchor={ancora}>
+                      {`R=${Math.round(e.esforcoDaN)} daN`}
                     </text>
-                    <text x={lx} y={lyBase + 2.4} fontSize={1.9} fill="#1a4fd6" textAnchor={ancora}>
+                    <text x={lx} y={l2} fontSize={1.6} fill="#1a4fd6" stroke="#fff" strokeWidth={0.6} paintOrder="stroke" textAnchor={ancora}>
                       {`az ${Math.round(az)}° (${cardeal})`}
                     </text>
                   </g>
                 );
               })}
-
-            {/* QR de localização, colado perto do ponto de referência (lado mais livre) */}
-            {bbox && refSit && (() => {
-              const [rx, ry] = toSvg(refSit.wgs84);
-              const L = 14, D = 30;
-              if (rx < desenho.x || rx > desenho.x + desenho.w || ry < desenho.y || ry > desenho.y + desenho.h) return null;
-              const obst: [number, number][] = [];
-              for (const q of projeto.pontos) if (q.id !== refSit.id) obst.push(toSvg(q.wgs84));
-              // equipamentos/estrutura em volta do próprio poste (trafo, chave, para-raios: até ~13 mm)
-              for (let a = 0; a < 360; a += 30) for (const rr of [5, 9, 13]) obst.push([rx + Math.cos((a * Math.PI) / 180) * rr, ry + Math.sin((a * Math.PI) / 180) * rr]);
-              // balão do próprio ponto de referência (caixa ~32 × 10 mm): o QR não pode cair em cima dele
-              {
-                const off = refSit.balaoOffset;
-                const ang = (([-45, -135, 45, 135][(((refSit.balaoPos ?? 0) % 4) + 4) % 4]) * Math.PI) / 180;
-                const bcx = off ? rx + off.dx : rx + Math.cos(ang) * 17;
-                const bcy = off ? ry + off.dy : ry + Math.sin(ang) * 11;
-                for (let i = -4; i <= 4; i++) for (let j = -1; j <= 1; j++) obst.push([bcx + i * 4, bcy + j * 4]);
-              }
-              for (const t of projeto.trechos) {
-                const a = t.dePontoId ? porId.get(t.dePontoId) : undefined;
-                const b = t.aPontoId ? porId.get(t.aPontoId) : undefined;
-                if (!a || !b) continue;
-                const [ax, ay] = toSvg(a.wgs84), [bx2, by2] = toSvg(b.wgs84);
-                const n = Math.max(2, Math.ceil(Math.hypot(bx2 - ax, by2 - ay) / 4));
-                for (let i = 0; i <= n; i++) obst.push([ax + ((bx2 - ax) * i) / n, ay + ((by2 - ay) * i) / n]);
-              }
-              let melhor = { cx: rx + D, cy: ry - D, sc: -1 };
-              for (let a = 0; a < 360; a += 45) {
-                const cx = rx + Math.cos((a * Math.PI) / 180) * D;
-                const cy = ry + Math.sin((a * Math.PI) / 180) * D;
-                if (cx - L / 2 < desenho.x || cx + L / 2 > desenho.x + desenho.w || cy - L / 2 < desenho.y || cy + L / 2 > desenho.y + desenho.h - 4) continue;
-                let sc = Infinity;
-                for (const [ox, oy] of obst) {
-                  const dx = Math.max(Math.abs(ox - cx) - L / 2, 0), dy = Math.max(Math.abs(oy - cy) - L / 2, 0);
-                  sc = Math.min(sc, Math.hypot(dx, dy));
-                }
-                if (sc > melhor.sc) melhor = { cx, cy, sc };
-              }
-              const px = Math.min(Math.max(rx, melhor.cx - L / 2), melhor.cx + L / 2);
-              const py = Math.min(Math.max(ry, melhor.cy - L / 2), melhor.cy + L / 2);
-              const dd = Math.hypot(px - rx, py - ry) || 1;
-              return (
-                <g data-camada="MF_QR_REF">
-                  <line x1={rx + ((px - rx) / dd) * 2.4} y1={ry + ((py - ry) / dd) * 2.4} x2={px} y2={py} stroke="#000" strokeWidth={0.2} />
-                  <rect x={melhor.cx - L / 2} y={melhor.cy - L / 2} width={L} height={L} fill="#fff" stroke="#000" strokeWidth={0.2} />
-                  <QrSvg texto={linkMapa(refSit.wgs84)} x={melhor.cx - L / 2} y={melhor.cy - L / 2} lado={L} />
-                  <text x={melhor.cx} y={melhor.cy + L / 2 + 2.4} fontSize={1.7} textAnchor="middle" fill="#000">
-                    {`Localização${refSit.numero ? " P" + refSit.numero : ""}`}
-                  </text>
-                </g>
-              );
-            })()}
 
             {/* Rótulos de trechos: condutor (+ espaçadores e distância na rede nova), alinhados ao trecho */}
             {bbox && mostrarTrechos &&
@@ -1450,8 +1402,8 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
 
           {/* --- Painel direito: Norte, escala, simbologia, materiais --- */}
           <CaixaLogo x={painel.x} y={painel.y} w={painel.w} logo={projeto.meta.dadosPrancha?.logo} />
-          {refSit && (
-            <PlantaSituacao x={painel.x} y={painel.y + LOGO_TOTAL + 22} w={painel.w} projeto={projeto} pontoRef={refSit} raioM={raioSit} />
+          {refSit && geoSit && (
+            <PlantaSituacao x={painel.x} y={painel.y + LOGO_TOTAL + 22} w={painel.w} projeto={projeto} destinoPt={refSit} geo={geoSit} />
           )}
           <PainelDireito
             alturaPlanta={refSit ? PLANTA_H : 0}

@@ -1635,6 +1635,14 @@ export function App() {
           estais={estais}
           medicao={medicao}
           onMedirPonto={onMedirPonto}
+          onEscolherReferencia={(c) => {
+            if (!projeto) return;
+            const d = projeto.meta.dadosPrancha ?? {};
+            const nome = d.situacao?.referencia?.nome;
+            atualizar(editarDadosPrancha(projeto, { ...d, situacao: { ...d.situacao, referencia: { lat: c.lat, lng: c.lng, nome } } }));
+            setModo("selecionar");
+            setMostrarPrancha(true);
+          }}
           mostrarFotos={mostrarFotos && !modoRede}
           mostrarNumeros={mostrarNumeros}
           camadasBdgdVisiveis={camadasBdgdVisiveis}
@@ -1711,6 +1719,15 @@ export function App() {
               }}
             >
               Sair (Esc)
+            </button>
+          </div>
+        )}
+
+        {modo === "referencia" && (
+          <div className="modo-bar">
+            <span>Ponto de referência: clique no mapa no marco (igreja, cruzamento, posto…)</span>
+            <button className="btn btn-mini" onClick={() => { setModo("selecionar"); setMostrarPrancha(true); }}>
+              Cancelar (voltar à prancha)
             </button>
           </div>
         )}
@@ -2202,6 +2219,7 @@ export function App() {
           onFechar={() => setMostrarPrancha(false)}
           onEditarPonto={(id, patch) => atualizar(editarPonto(projeto, id, patch))}
           onEditarDados={(d) => atualizar(editarDadosPrancha(projeto, d))}
+          onEscolherReferencia={() => { setMostrarPrancha(false); setModo("referencia"); }}
           areaBdgd={projeto?.areaBdgd}
         />
       )}

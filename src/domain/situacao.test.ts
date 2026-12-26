@@ -37,3 +37,26 @@ describe("situacao", () => {
     expect(situacaoAtiva(p)).toBe(false);
   });
 });
+
+import { geometriaPlanta, lerCoordenada, azimuteEntre } from "./situacao";
+describe("geometria com ponto de referência", () => {
+  it("lerCoordenada aceita o formato do Google Maps", () => {
+    expect(lerCoordenada("-22.433900, -46.812300")).toEqual({ lat: -22.4339, lng: -46.8123 });
+    expect(lerCoordenada("-22,4339 -46,8123")).toEqual({ lat: -22.4339, lng: -46.8123 });
+    expect(lerCoordenada("abc")).toBeNull();
+    expect(lerCoordenada("-122, -46")).toBeNull();
+  });
+  it("enquadra marco + destino e mede distância/azimute", () => {
+    const p = projetoVazio("x");
+    p.pontos = [pt("c", "transformador", 0, 0.01)];
+    p.meta.dadosPrancha = { situacao: { referencia: { lat: 0, lng: 0, nome: "Igreja" } } };
+    const g = geometriaPlanta(p, p.pontos[0]);
+    expect(g.distM).toBeCloseTo(1113, -1);
+    expect(g.azimute).toBeCloseTo(90, 0);
+    expect(g.raioM).toBeGreaterThan(g.distM! / 2);
+    expect(g.centro.lng).toBeCloseTo(0.005, 4);
+  });
+  it("azimuteEntre norte", () => {
+    expect(azimuteEntre({ lat: 0, lng: 0 }, { lat: 0.01, lng: 0 })).toBeCloseTo(0, 3);
+  });
+});
