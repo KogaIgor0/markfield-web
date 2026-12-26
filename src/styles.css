@@ -2871,3 +2871,5 @@ body {
 .dp-ok { background: #1f3a5f; color: #fff; border-color: #1f3a5f; }
 @media (max-width: 560px) { .dp-campos { grid-template-columns: 1fr; } }
 @media print { .prancha-btn-dados, .dp-fundo { display: none !important; } }
+.dp-chk { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink); margin-bottom: 8px; }
+.dp-campos select { font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--hair); border-radius: 6px; color: var(--ink); background: #fff; min-width: 0; }

@@ -337,7 +337,7 @@ export function passoEscalaM(maxMm: number, escala: number): number {
 
 /** Constantes de composição da folha (mm). */
 export const MARGEM = 8; // borda do papel até a moldura
-export const PAINEL_W = 58; // coluna direita (Norte, escala, simbologia, materiais)
+export const PAINEL_W = 76; // coluna direita (Norte, escala, simbologia, materiais)
 export const CARIMBO_H = 36; // faixa do carimbo/aprovação (base)
 export const PAD = 4; // respiro interno da área de desenho
 

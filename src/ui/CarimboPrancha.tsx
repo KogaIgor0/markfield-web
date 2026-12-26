@@ -1,5 +1,7 @@
 import { useRef, useState } from "react";
-import type { DadosPrancha, Projeto } from "../domain/model";
+import type { DadosPrancha, Ponto, Projeto } from "../domain/model";
+import { RAIOS_M } from "../domain/situacao";
+import { rotuloTipo } from "../domain/model";
 import { quebrarObservacao } from "../domain/observacao";
 
 /**
@@ -212,8 +214,9 @@ async function lerLogo(file: File): Promise<{ nome: string; dataUrl: string }> {
   return { nome: file.name, dataUrl: cv.toDataURL(png ? "image/png" : "image/jpeg", 0.88) };
 }
 
-export function DadosPranchaModal({ inicial, onSalvar, onFechar }: {
+export function DadosPranchaModal({ inicial, pontos, onSalvar, onFechar }: {
   inicial?: DadosPrancha;
+  pontos: Ponto[];
   onSalvar: (d: DadosPrancha) => void;
   onFechar: () => void;
 }) {
@@ -273,6 +276,45 @@ export function DadosPranchaModal({ inicial, onSalvar, onFechar }: {
                   }
                 }}
               />
+            </div>
+          </fieldset>
+          <fieldset className="dp-grupo">
+            <legend>Planta de situação e QR code</legend>
+            <label className="dp-chk">
+              <input
+                type="checkbox"
+                checked={!dados.situacao?.ocultar}
+                onChange={(e) => setDados((d) => ({ ...d, situacao: { ...d.situacao, ocultar: !e.target.checked } }))}
+              />
+              Mostrar planta de situação e QR code na prancha
+            </label>
+            <div className="dp-campos">
+              <label>
+                <span>Ponto de referência (centro da planta e do QR)</span>
+                <select
+                  value={dados.situacao?.pontoId ?? ""}
+                  onChange={(e) => setDados((d) => ({ ...d, situacao: { ...d.situacao, pontoId: e.target.value || undefined } }))}
+                >
+                  <option value="">Automático (1º transformador novo)</option>
+                  {pontos.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {`${p.numero ? "P" + p.numero : "sem nº"} · ${rotuloTipo(p.tipo)}`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span>Raio da planta</span>
+                <select
+                  value={String(dados.situacao?.raioM ?? "")}
+                  onChange={(e) => setDados((d) => ({ ...d, situacao: { ...d.situacao, raioM: e.target.value ? Number(e.target.value) : undefined } }))}
+                >
+                  <option value="">Automático (cobre a rede nova)</option>
+                  {RAIOS_M.map((r) => (
+                    <option key={r} value={r}>{r} m</option>
+                  ))}
+                </select>
+              </label>
             </div>
           </fieldset>
           {CAMPOS.map((g) => (

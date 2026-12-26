@@ -4,6 +4,8 @@ import type { LatLng, Ponto, Projeto, TipoPonto } from "../domain/model";
 import { ehTipoExistente, ehTipoNumerado, ehTipoTrafo } from "../domain/model";
 import type { DadosPrancha } from "../domain/model";
 import { Carimbo, CaixaLogo, DadosPranchaModal, LOGO_TOTAL } from "./CarimboPrancha";
+import { PlantaSituacao, PLANTA_H, QrSvg } from "./PlantaSituacao";
+import { linkMapa, pontoReferencia, raioPlantaM, situacaoAtiva } from "../domain/situacao";
 import { quebrarObservacao } from "../domain/observacao";
 import { posicaoTextoPonto } from "../domain/posicaoTexto";
 import { trechoEhExistente } from "../domain/trechos";
@@ -260,6 +262,10 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
 
   const porId = useMemo(() => new Map(projeto.pontos.map((p) => [p.id, p])), [projeto]);
 
+  // Planta de situação + QR (ponto de referência escolhido em "Dados da prancha").
+  const refSit = useMemo(() => (situacaoAtiva(projeto) ? pontoReferencia(projeto) : undefined), [projeto]);
+  const raioSit = useMemo(() => (refSit ? raioPlantaM(projeto, refSit.wgs84) : 0), [projeto, refSit]);
+
   // Helper: gera grid de tiles raster para uma fonte qualquer no zoom correto.
   const buildTiles = useCallback((
     urlFn: (z: number, ty: number, tx: number) => string,
@@ -392,7 +398,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
   }, [W, H]);
 
   // Escala gráfica (barra): passo redondo que cabe em ~70% do painel.
-  const barraMaxMm = painel.w - 12;
+  const barraMaxMm = painel.w - 30;
   const passoM = passoEscalaM(barraMaxMm, escala);
   const barraMm = (passoM * 1000) / escala;
 
@@ -542,6 +548,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
       {dadosAberto && (
         <DadosPranchaModal
           inicial={projeto.meta.dadosPrancha}
+          pontos={projeto.pontos}
           onSalvar={(d) => { onEditarDados?.(d); setDadosAberto(false); }}
           onFechar={() => setDadosAberto(false)}
         />
@@ -1134,6 +1141,58 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                 );
               })}
 
+            {/* QR de localização, colado perto do ponto de referência (lado mais livre) */}
+            {bbox && refSit && (() => {
+              const [rx, ry] = toSvg(refSit.wgs84);
+              const L = 14, D = 30;
+              if (rx < desenho.x || rx > desenho.x + desenho.w || ry < desenho.y || ry > desenho.y + desenho.h) return null;
+              const obst: [number, number][] = [];
+              for (const q of projeto.pontos) if (q.id !== refSit.id) obst.push(toSvg(q.wgs84));
+              // equipamentos/estrutura em volta do próprio poste (trafo, chave, para-raios: até ~13 mm)
+              for (let a = 0; a < 360; a += 30) for (const rr of [5, 9, 13]) obst.push([rx + Math.cos((a * Math.PI) / 180) * rr, ry + Math.sin((a * Math.PI) / 180) * rr]);
+              // balão do próprio ponto de referência (caixa ~32 × 10 mm): o QR não pode cair em cima dele
+              {
+                const off = refSit.balaoOffset;
+                const ang = (([-45, -135, 45, 135][(((refSit.balaoPos ?? 0) % 4) + 4) % 4]) * Math.PI) / 180;
+                const bcx = off ? rx + off.dx : rx + Math.cos(ang) * 17;
+                const bcy = off ? ry + off.dy : ry + Math.sin(ang) * 11;
+                for (let i = -4; i <= 4; i++) for (let j = -1; j <= 1; j++) obst.push([bcx + i * 4, bcy + j * 4]);
+              }
+              for (const t of projeto.trechos) {
+                const a = t.dePontoId ? porId.get(t.dePontoId) : undefined;
+                const b = t.aPontoId ? porId.get(t.aPontoId) : undefined;
+                if (!a || !b) continue;
+                const [ax, ay] = toSvg(a.wgs84), [bx2, by2] = toSvg(b.wgs84);
+                const n = Math.max(2, Math.ceil(Math.hypot(bx2 - ax, by2 - ay) / 4));
+                for (let i = 0; i <= n; i++) obst.push([ax + ((bx2 - ax) * i) / n, ay + ((by2 - ay) * i) / n]);
+              }
+              let melhor = { cx: rx + D, cy: ry - D, sc: -1 };
+              for (let a = 0; a < 360; a += 45) {
+                const cx = rx + Math.cos((a * Math.PI) / 180) * D;
+                const cy = ry + Math.sin((a * Math.PI) / 180) * D;
+                if (cx - L / 2 < desenho.x || cx + L / 2 > desenho.x + desenho.w || cy - L / 2 < desenho.y || cy + L / 2 > desenho.y + desenho.h - 4) continue;
+                let sc = Infinity;
+                for (const [ox, oy] of obst) {
+                  const dx = Math.max(Math.abs(ox - cx) - L / 2, 0), dy = Math.max(Math.abs(oy - cy) - L / 2, 0);
+                  sc = Math.min(sc, Math.hypot(dx, dy));
+                }
+                if (sc > melhor.sc) melhor = { cx, cy, sc };
+              }
+              const px = Math.min(Math.max(rx, melhor.cx - L / 2), melhor.cx + L / 2);
+              const py = Math.min(Math.max(ry, melhor.cy - L / 2), melhor.cy + L / 2);
+              const dd = Math.hypot(px - rx, py - ry) || 1;
+              return (
+                <g data-camada="MF_QR_REF">
+                  <line x1={rx + ((px - rx) / dd) * 2.4} y1={ry + ((py - ry) / dd) * 2.4} x2={px} y2={py} stroke="#000" strokeWidth={0.2} />
+                  <rect x={melhor.cx - L / 2} y={melhor.cy - L / 2} width={L} height={L} fill="#fff" stroke="#000" strokeWidth={0.2} />
+                  <QrSvg texto={linkMapa(refSit.wgs84)} x={melhor.cx - L / 2} y={melhor.cy - L / 2} lado={L} />
+                  <text x={melhor.cx} y={melhor.cy + L / 2 + 2.4} fontSize={1.7} textAnchor="middle" fill="#000">
+                    {`Localização${refSit.numero ? " P" + refSit.numero : ""}`}
+                  </text>
+                </g>
+              );
+            })()}
+
             {/* Rótulos de trechos: condutor (+ espaçadores e distância na rede nova), alinhados ao trecho */}
             {bbox && mostrarTrechos &&
               projeto.trechos.map((t) => {
@@ -1363,7 +1422,11 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
 
           {/* --- Painel direito: Norte, escala, simbologia, materiais --- */}
           <CaixaLogo x={painel.x} y={painel.y} w={painel.w} logo={projeto.meta.dadosPrancha?.logo} />
+          {refSit && (
+            <PlantaSituacao x={painel.x} y={painel.y + LOGO_TOTAL + 22} w={painel.w} projeto={projeto} pontoRef={refSit} raioM={raioSit} />
+          )}
           <PainelDireito
+            alturaPlanta={refSit ? PLANTA_H : 0}
             x={painel.x}
             y={painel.y + LOGO_TOTAL}
             w={painel.w}
@@ -1395,6 +1458,7 @@ function PainelDireito({
   passoM,
   barraMm,
   materiais,
+  alturaPlanta,
 }: {
   x: number;
   y: number;
@@ -1403,33 +1467,35 @@ function PainelDireito({
   passoM: number;
   barraMm: number;
   materiais: ResumoMateriais | null;
+  alturaPlanta: number;
 }) {
-  const cx = x + w / 2;
-  const bx = x + 6; // início da barra de escala
-  const by = y + 30;
+  const bx = x + 24; // início da barra de escala (à direita do Norte)
+  const nx = x + 11; // eixo do Norte
+  // A planta de situação (se houver) fica entre Norte/escala e a simbologia.
+  const by = alturaPlanta ? y + 22 + alturaPlanta - 6 : y + 30; // referência da simbologia (título = by + 12)
   return (
     <g data-camada="MF_LEGENDA">
-      {/* Norte */}
+      {/* Norte (esquerda) */}
       <g>
-        <line x1={cx} y1={y + 5} x2={cx} y2={y + 15} stroke="#000" strokeWidth={0.5} />
-        <polygon points={`${cx},${y + 4} ${cx - 1.6},${y + 8} ${cx + 1.6},${y + 8}`} fill="#000" />
-        <text x={cx} y={y + 20} fontSize={3} textAnchor="middle" fill="#000">
+        <line x1={nx} y1={y + 6} x2={nx} y2={y + 15} stroke="#000" strokeWidth={0.5} />
+        <polygon points={`${nx},${y + 4} ${nx - 1.6},${y + 8} ${nx + 1.6},${y + 8}`} fill="#000" />
+        <text x={nx} y={y + 19.5} fontSize={3} textAnchor="middle" fill="#000">
           N
         </text>
       </g>
 
-      {/* Escala */}
-      <text x={x + 3} y={by - 3} fontSize={2.6} fill="#000">
+      {/* Escala (direita do Norte) */}
+      <text x={bx} y={y + 8} fontSize={2.6} fill="#000">
         Escala 1:{escala}
       </text>
       {barraMm > 0 && (
         <g>
-          <rect x={bx} y={by} width={barraMm / 2} height={1.6} fill="#000" />
-          <rect x={bx + barraMm / 2} y={by} width={barraMm / 2} height={1.6} fill="#fff" stroke="#000" strokeWidth={0.2} />
-          <text x={bx} y={by + 5} fontSize={2.2} fill="#000">
+          <rect x={bx} y={y + 11} width={barraMm / 2} height={1.6} fill="#000" />
+          <rect x={bx + barraMm / 2} y={y + 11} width={barraMm / 2} height={1.6} fill="#fff" stroke="#000" strokeWidth={0.2} />
+          <text x={bx} y={y + 16} fontSize={2.2} fill="#000">
             0
           </text>
-          <text x={bx + barraMm} y={by + 5} fontSize={2.2} textAnchor="middle" fill="#000">
+          <text x={bx + barraMm} y={y + 16} fontSize={2.2} textAnchor="middle" fill="#000">
             {passoM} m
           </text>
         </g>

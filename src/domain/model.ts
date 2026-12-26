@@ -621,6 +621,15 @@ export interface DadosPrancha {
   projeto?: { numero?: string; revisao?: string; data?: string; desenhista?: string };
   /** Logotipo do usuário (data URL PNG/JPG/SVG, já reduzido). */
   logo?: { nome: string; dataUrl: string };
+  /** Planta de situação + QR code de localização (ponto de referência escolhido pelo usuário). */
+  situacao?: {
+    /** true = não mostrar a planta de situação nem os QR codes. */
+    ocultar?: boolean;
+    /** Ponto de referência (id). Ausente = automático (1º transformador novo). */
+    pontoId?: string;
+    /** Raio da planta (m). Ausente = automático (cobre a rede nova). */
+    raioM?: number;
+  };
 }
 
 export interface ProjetoMeta {
