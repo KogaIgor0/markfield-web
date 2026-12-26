@@ -24,6 +24,7 @@ import {
 } from "../domain/prancha";
 import type { AreaBdgd } from "../domain/model";
 import { gerarDxfPrancha } from "../io/dxfPrancha";
+import { SIMBOLOS, simboloDoTipo, type NomeSimbolo } from "../domain/simbologia";
 import { acharPoste } from "../domain/postes-catalogo";
 import { baixar } from "../io/exportar";
 import { distanciaM } from "../domain/vaos";
@@ -832,7 +833,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                     key={t.id}
                     points={pts}
                     fill="none"
-                    stroke="#cc0000"
+                    stroke="#000"
                     strokeWidth={0.5}
                     strokeDasharray={dash}
                     strokeLinejoin="round"
@@ -1016,22 +1017,24 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                         {/* === POSTE (circular tubular) centrado em (x,y) — por cima do triângulo === */}
                         <circle cx={x} cy={y} r={2.0} fill="#fff" stroke="#000" strokeWidth={0.4} />
                         <path
-                          d={`M ${x} ${y-2.0} A 2.0 2.0 0 0 0 ${x} ${y+2.0} Z`}
+                          d={`M ${x} ${y-2.0} A 2.0 2.0 0 0 1 ${x} ${y+2.0} Z`}
                           fill="#000"
                         />
                         <circle cx={x} cy={y} r={2.0} fill="none" stroke="#000" strokeWidth={0.4} />
                         <circle cx={x} cy={y} r={1.2} fill="none" stroke="#000" strokeWidth={0.4} />
                       </>
+                    ) : p.tipo === "posteDuploTProposto" ? (
+                      <SimboloSvg nome="POSTE_DT_INSTALAR" x={x} y={y} e={2} />
                     ) : (
                       /* Poste circular TUBULAR "a instalar" — DIS-NOR-012 Anexo VIII:
                          dois círculos concêntricos (anel externo r=2 mm, interno r=1,2 mm),
-                         metade ESQUERDA preenchida em preto. */
+                         metade DIREITA preenchida em preto. */
                       <>
                         {/* Fundo branco do anel externo */}
                         <circle cx={x} cy={y} r={2.0} fill="#fff" stroke="#000" strokeWidth={0.4} />
-                        {/* Metade esquerda preta (arco horário de cima→baixo pelo lado esquerdo) */}
+                        {/* Metade direita preta (norma pág. 86) */}
                         <path
-                          d={`M ${x} ${y - 2.0} A 2.0 2.0 0 0 0 ${x} ${y + 2.0} Z`}
+                          d={`M ${x} ${y - 2.0} A 2.0 2.0 0 0 1 ${x} ${y + 2.0} Z`}
                           fill="#000"
                         />
                         {/* Contorno externo redesenhado sobre o preenchimento */}
@@ -1150,65 +1153,49 @@ function PainelDireito({
         </g>
       )}
 
-      {/* Simbologia (provisória) */}
+      {/* Simbologia (DIS-NOR-012 Anexo VIII) */}
       <text x={x + 3} y={by + 12} fontSize={2.8} fill="#000">
         Simbologia
       </text>
-      <g transform={`translate(${x + 4}, ${by + 16})`}>
-        <SimbLinha dy={0} label="Poste circ. tubular">
-          {/* Miniatura do símbolo DIS-NOR-012: dois anéis, metade esq. preta */}
-          <circle cx={1} cy={-0.8} r={0.9} fill="#fff" stroke="#000" strokeWidth={0.35} />
-          <path d={`M 1 ${-0.8 - 0.9} A 0.9 0.9 0 0 0 1 ${-0.8 + 0.9} Z`} fill="#000" />
-          <circle cx={1} cy={-0.8} r={0.9} fill="none" stroke="#000" strokeWidth={0.35} />
-          <circle cx={1} cy={-0.8} r={0.55} fill="none" stroke="#000" strokeWidth={0.35} />
+      {/* Legenda: símbolos reais da norma (mesmas primitivas do DXF) */}
+      <text x={x + w - 17} y={by + 15.5} fontSize={1.7} textAnchor="middle" fill="#000">A instalar</text>
+      <text x={x + w - 6} y={by + 15.5} fontSize={1.7} textAnchor="middle" fill="#000">Existente</text>
+      <g transform={`translate(${x + 3}, ${by + 16})`}>
+        {([
+          ["Poste circular", "POSTE_CIRC_INSTALAR", "POSTE_CIRC_EXIST"],
+          ["Poste duplo T", "POSTE_DT_INSTALAR", "POSTE_DT_EXIST"],
+          ["Poste madeira", "POSTE_MAD_INSTALAR", "POSTE_MAD_EXIST"],
+          ["Transformador", "TRAFO_INSTALAR", "TRAFO_EXIST"],
+        ] as [string, NomeSimbolo, NomeSimbolo][]).map(([rot, ins, ex], i) => (
+          <g key={rot} transform={`translate(0, ${5 + i * 6})`}>
+            <text x={0} y={0.6} fontSize={1.8} fill="#000">{rot}</text>
+            <SimboloSvg nome={ins} x={w - 20} y={0} e={1.3} sw={0.3} />
+            <SimboloSvg nome={ex} x={w - 9} y={0} e={1.3} sw={0.3} />
+          </g>
+        ))}
+        <SimbLinha dy={31} label="Condutor a instalar">
+          <line x1={-0.5} y1={-0.8} x2={2.5} y2={-0.8} stroke="#000" strokeWidth={0.5} strokeDasharray="3 2" />
         </SimbLinha>
-        <SimbLinha dy={5} label="Transformador">
-          {/* Mini: triângulo + linha + círculo tubular */}
-          <polygon points={`${-0.5},${-3.5} ${2.5},${-3.5} ${1},${-1.8}`} fill="#fff" stroke="none" />
-          <polygon points={`${1},${-3.5} ${2.5},${-3.5} ${1},${-1.8}`} fill="#000" stroke="none" />
-          <polygon points={`${-0.5},${-3.5} ${2.5},${-3.5} ${1},${-1.8}`} fill="none" stroke="#000" strokeWidth={0.35} />
-          <line x1={1} y1={-1.8} x2={1} y2={-0.8} stroke="#000" strokeWidth={0.35} />
-          <circle cx={1} cy={-0.8} r={0.9} fill="#fff" stroke="#000" strokeWidth={0.3} />
-          <path d={`M 1 ${-0.8-0.9} A 0.9 0.9 0 0 0 1 ${-0.8+0.9} Z`} fill="#000" />
-          <circle cx={1} cy={-0.8} r={0.9} fill="none" stroke="#000" strokeWidth={0.3} />
-          <circle cx={1} cy={-0.8} r={0.55} fill="none" stroke="#000" strokeWidth={0.3} />
+        <SimbLinha dy={36} label="Tr. reduzida (a instalar)">
+          <line x1={-0.5} y1={-0.8} x2={2.5} y2={-0.8} stroke="#000" strokeWidth={0.5} strokeDasharray="1.5 1.5" />
         </SimbLinha>
-        <SimbLinha dy={10} label="Rede proposta (nova)">
-          <line x1={-0.5} y1={-0.8} x2={2.5} y2={-0.8} stroke="#cc0000" strokeWidth={0.5} strokeDasharray="3 2" />
+        <SimbLinha dy={41} label="Condutor existente">
+          <line x1={-0.5} y1={-0.8} x2={2.5} y2={-0.8} stroke="#000" strokeWidth={0.3} />
         </SimbLinha>
-        <SimbLinha dy={15} label="Tr. reduzida proposta">
-          <line x1={-0.5} y1={-0.8} x2={2.5} y2={-0.8} stroke="#cc0000" strokeWidth={0.5} strokeDasharray="1.5 1.5" />
-        </SimbLinha>
-        <SimbLinha dy={20} label="Rede existente (BDGD)">
-          <line x1={-0.5} y1={-0.8} x2={2.5} y2={-0.8} stroke="#888" strokeWidth={0.6} />
-        </SimbLinha>
-        <SimbLinha dy={25} label="Trafo existente (BDGD)">
-          {/* Mini DIS-NOR-012 trafo existente: triângulo + duplo círculo, sem hachura, cinza */}
-          <polygon points={`-0.5,-3.5 2.5,-3.5 1,-1.8`} fill="none" stroke="#888" strokeWidth={0.35} />
-          <line x1={1} y1={-1.8} x2={1} y2={-0.1} stroke="#888" strokeWidth={0.3} />
-          <circle cx={1} cy={-0.8} r={0.9} fill="none" stroke="#888" strokeWidth={0.3} />
-          <circle cx={1} cy={-0.8} r={0.55} fill="none" stroke="#888" strokeWidth={0.3} />
-        </SimbLinha>
-        <SimbLinha dy={31} label="Poste existente (BDGD)">
-          {/* Mini DIS-NOR-012 poste existente: duplo círculo, sem hachura, cinza */}
-          <circle cx={1} cy={-0.8} r={0.9} fill="none" stroke="#888" strokeWidth={0.35} />
-          <circle cx={1} cy={-0.8} r={0.55} fill="none" stroke="#888" strokeWidth={0.35} />
-        </SimbLinha>
-        <SimbLinha dy={37} label="Estai proposto">
-          {/* Linha pontilhada + semicírculo âncora ⊃ */}
+        <SimbLinha dy={46} label="Estai proposto">
           <line x1={-0.5} y1={-0.5} x2={2} y2={-0.5} stroke="#000" strokeWidth={0.35} strokeDasharray="1.5 0.8" />
           <path d={`M 2 ${-0.5-0.8} A 0.8 0.8 0 0 0 2 ${-0.5+0.8}`} fill="none" stroke="#000" strokeWidth={0.35} />
         </SimbLinha>
       </g>
-      <text x={x + 3} y={by + 59} fontSize={1.8} fill="#888">
-        DIS-NOR-012 · Anexo VIII
+      <text x={x + 3} y={by + 66} fontSize={1.8} fill="#888">
+        DIS-NOR-012 rev.08 · Anexo VIII
       </text>
 
       {/* Quadro de materiais */}
-      <text x={x + 3} y={by + 67} fontSize={2.8} fill="#000">
+      <text x={x + 3} y={by + 74} fontSize={2.8} fill="#000">
         Materiais
       </text>
-      <g transform={`translate(${x + 3}, ${by + 71})`}>
+      <g transform={`translate(${x + 3}, ${by + 78})`}>
         {materiais ? (
           <QuadroMateriais w={w - 6} materiais={materiais} />
         ) : (
@@ -1523,6 +1510,26 @@ function TrechoVao({
 // Carimbo (provisório — DIS-NOR-012 Anexo I a validar)
 // --------------------------------------------------------------------------
 
+
+/** Símbolo da norma (DIS-NOR-012 Anexo VIII) em SVG — mesmas primitivas do DXF. `e` = mm por unidade. */
+function SimboloSvg({ nome, x, y, e = 2, sw = 0.4 }: { nome: NomeSimbolo; x: number; y: number; e?: number; sw?: number }) {
+  return (
+    <g>
+      {SIMBOLOS[nome].map((pr, i) => {
+        if (pr.k === "c")
+          return <circle key={i} cx={x + (pr.cx ?? 0) * e} cy={y - (pr.cy ?? 0) * e} r={pr.r * e} fill="#fff" stroke="#000" strokeWidth={sw} />;
+        if (pr.k === "l")
+          return <line key={i} x1={x + pr.a[0] * e} y1={y - pr.a[1] * e} x2={x + pr.b[0] * e} y2={y - pr.b[1] * e} stroke="#000" strokeWidth={sw} />;
+        const pts = pr.pts.map(([px, py]) => `${x + px * e},${y - py * e}`).join(" ");
+        if (pr.k === "f") return <polygon key={i} points={pts} fill="#000" stroke="none" />;
+        return pr.fechada
+          ? <polygon key={i} points={pts} fill="#fff" stroke="#000" strokeWidth={sw} strokeLinejoin="round" />
+          : <polyline key={i} points={pts} fill="none" stroke="#000" strokeWidth={sw} strokeLinejoin="round" />;
+      })}
+    </g>
+  );
+}
+
 /**
  * Poste/equipamento EXISTENTE na prancha: símbolo sem preenchimento (r = 2 mm) e,
  * ao lado, a observação descrita em campo (ex.: "11200 N1"). Só informação.
@@ -1533,41 +1540,12 @@ function PosteExistente({
   x: number; y: number; tipo: TipoPonto; observacao?: string;
   pos: number; dist: number; onClick: () => void; onShiftClick: () => void;
 }) {
-  const sw = 0.4;
-  let simbolo: JSX.Element;
-  switch (tipo) {
-    case "posteCircularExistente":
-      simbolo = (
-        <>
-          <circle cx={x} cy={y} r={2.0} fill="#fff" stroke="#000" strokeWidth={sw} />
-          <circle cx={x} cy={y} r={1.2} fill="none" stroke="#000" strokeWidth={sw} />
-        </>
-      );
-      break;
-    case "posteDuploTExistente":
-      simbolo = (
-        <>
-          <rect x={x - 1.8} y={y - 1.8} width={3.6} height={3.6} fill="#fff" stroke="#000" strokeWidth={sw} />
-          <path d={`M ${x - 1.8} ${y - 1.8} L ${x + 1.8} ${y + 1.8} M ${x + 1.8} ${y - 1.8} L ${x - 1.8} ${y + 1.8}`} stroke="#000" strokeWidth={sw} />
-        </>
-      );
-      break;
-    case "transformadorExistente":
-      simbolo = (
-        <polygon
-          points={`${x},${y - 2.4} ${x + 2.4},${y + 1.9} ${x - 2.4},${y + 1.9}`}
-          fill="#fff" stroke="#000" strokeWidth={sw}
-        />
-      );
-      break;
-    case "chaveFusivelExistente":
-      simbolo = (
-        <text x={x} y={y + 1.5} fontSize={4.2} fontWeight={700} textAnchor="middle" fill="#000">S</text>
-      );
-      break;
-    default: // posteMadeira
-      simbolo = <circle cx={x} cy={y} r={2.0} fill="#fff" stroke="#000" strokeWidth={sw} />;
-  }
+  const nomeSimb = simboloDoTipo(tipo);
+  const simbolo = nomeSimb ? (
+    <SimboloSvg nome={nomeSimb} x={x} y={y} e={2} />
+  ) : (
+    <circle cx={x} cy={y} r={2.0} fill="#fff" stroke="#000" strokeWidth={0.4} />
+  );
   const linhas = quebrarObservacao(observacao, 18, 4);
   // Texto ao lado do símbolo — posição como a do balão: 0 cima-dir · 1 cima-esq · 2 baixo-dir · 3 baixo-esq.
   const LH = 2.3;

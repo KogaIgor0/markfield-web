@@ -53,4 +53,4 @@ export const MAPTILER_KEY =
   (import.meta.env.VITE_MAPTILER_KEY as string | undefined) ?? "3ajBpnhRJmaHD1nwcU1G";
 
 /** Carimbo da versão do código (aparece no topo do app) — confere se o preview está atualizado. */
-export const BUILD = "26dez-a";
+export const BUILD = "26dez-b";
