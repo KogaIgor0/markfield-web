@@ -982,10 +982,10 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                   : p.equipamentos
                     ? { pr: p.equipamentos.paraRaio, prSpec: p.equipamentos.paraRaioSpec, ch: p.equipamentos.chaveFusivel, chSpec: p.equipamentos.chaveFusivelSpec, at: p.equipamentos.aterramento }
                     : null;
-                const itensEq: { nome: NomeSimbolo; z: string }[] = [];
-                if (eqp?.ch) itensEq.push({ nome: "CHAVE_FUSIVEL_INSTALAR", z: eqp.chSpec ?? "15K" });
-                if (eqp?.pr) itensEq.push({ nome: "PARARAIOS_INSTALAR", z: eqp.prSpec ?? "12K" });
-                if (eqp?.at) itensEq.push({ nome: "ATERRAMENTO_INSTALAR", z: "" });
+                const itensEq: { nome: NomeSimbolo; z: string; zOff: number }[] = [];
+                if (eqp?.ch) itensEq.push({ nome: "CHAVE_FUSIVEL_INSTALAR", z: eqp.chSpec ?? "15K", zOff: 4.4 });
+                if (eqp?.pr) itensEq.push({ nome: "PARARAIOS_INSTALAR", z: eqp.prSpec ?? "12K", zOff: 3.1 });
+                if (eqp?.at) itensEq.push({ nome: "ATERRAMENTO_INSTALAR", z: "", zOff: 0 });
                 let txUx = 1, txUy = 0;
                 if (trafo || itensEq.length > 0) {
                   let sumDx = 0, sumDy = 0;
@@ -1079,19 +1079,24 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                       />
                     )}
 
-                    {/* Equipamentos (chave-fusível, para-raios, aterramento) */}
+                    {/* Equipamentos (chave-fusível, para-raios, aterramento): o traço de entrada do
+                        símbolo parte da borda do poste e o símbolo aponta para fora (norma pág. 82/83/96). */}
                     {itensEq.map((it, k) => {
-                      // Lado oposto ao do triângulo (trafo) ou ao do balão, em linha ao longo da rede.
                       const lado = trafo ? -1 : (pos === 0 || pos === 1 ? 1 : -1);
-                      const along = (k - (itensEq.length - 1) / 2) * 9;
-                      const ix = x + lado * txPx * 8 + txUx * along;
-                      const iy = y + lado * txPy * 8 + txUy * along;
+                      // direção-base: perpendicular à rede (lado escolhido); abre em leque ±45°
+                      const base = Math.atan2(lado * txPy, lado * txPx);
+                      const n = itensEq.length;
+                      const ang = base + (n > 1 ? ((k / (n - 1)) - 0.5) * (Math.PI / 2) : 0);
+                      const dx = Math.cos(ang), dy = Math.sin(ang);
+                      const E = 1.9, TRACO = 3.5;
+                      const dist = 2.2 + TRACO * E; // traço começa na borda do poste
+                      const ox = x + dx * dist, oy = y + dy * dist;
+                      const zx = ox + dx * it.zOff * E, zy = oy + dy * it.zOff * E;
                       return (
                         <g key={`eq-${k}`} data-camada="MF_EQUIPAMENTO">
-                          <line x1={x} y1={y} x2={ix} y2={iy} stroke="#000" strokeWidth={0.25} />
-                          <SimboloSvg nome={it.nome} x={ix} y={iy} e={1.9} sw={0.3} />
+                          <SimboloSvg nome={it.nome} x={ox} y={oy} e={E} sw={0.28} rot={(ang * 180) / Math.PI} />
                           {it.z && (
-                            <text x={ix + 3.2} y={iy - 1.6} fontSize={1.8} fill="#000">{it.z}</text>
+                            <text x={zx} y={zy + 0.7} fontSize={1.8} fill="#000" textAnchor="middle">{it.z}</text>
                           )}
                         </g>
                       );
@@ -1206,8 +1211,8 @@ function PainelDireito({
         ] as [string, NomeSimbolo, NomeSimbolo][]).map(([rot, ins, ex], i) => (
           <g key={rot} transform={`translate(0, ${5 + i * 6})`}>
             <text x={0} y={0.6} fontSize={1.8} fill="#000">{rot}</text>
-            <SimboloSvg nome={ins} x={w - 20} y={0} e={1.15} sw={0.28} />
-            <SimboloSvg nome={ex} x={w - 9} y={0} e={1.15} sw={0.28} />
+            <SimboloSvg nome={ins} x={w - 21} y={0} e={/CHAVE|PARARAIOS|ATERR/.test(ins) ? 0.8 : 1.15} sw={0.25} />
+            <SimboloSvg nome={ex} x={w - 11} y={0} e={/CHAVE|PARARAIOS|ATERR/.test(ex) ? 0.8 : 1.15} sw={0.25} />
           </g>
         ))}
         <SimbLinha dy={49} label="Condutor a instalar">
@@ -1549,9 +1554,9 @@ function TrechoVao({
 
 
 /** Símbolo da norma (DIS-NOR-012 Anexo VIII) em SVG — mesmas primitivas do DXF. `e` = mm por unidade. */
-function SimboloSvg({ nome, x, y, e = 2, sw = 0.4 }: { nome: NomeSimbolo; x: number; y: number; e?: number; sw?: number }) {
+function SimboloSvg({ nome, x, y, e = 2, sw = 0.4, rot = 0 }: { nome: NomeSimbolo; x: number; y: number; e?: number; sw?: number; rot?: number }) {
   return (
-    <g data-simbolo={nome} data-cx={x} data-cy={y} data-e={e}>
+    <g data-simbolo={nome} data-cx={x} data-cy={y} data-e={e} transform={rot ? `rotate(${rot.toFixed(2)}, ${x}, ${y})` : undefined}>
       {SIMBOLOS[nome].map((pr, i) => {
         if (pr.k === "c")
           return <circle key={i} cx={x + (pr.cx ?? 0) * e} cy={y - (pr.cy ?? 0) * e} r={pr.r * e} fill="#fff" stroke="#000" strokeWidth={sw} />;

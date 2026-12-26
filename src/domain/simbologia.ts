@@ -78,39 +78,52 @@ function arcoParenteses(c: Pt, r: number): Pt[] {
 }
 
 /**
- * Chave-fusível, abertura com carga (norma pág. 83): "S" feito de dois meio-discos
- * pretos em lados opostos de uma lâmina inclinada; à direita um pequeno ")-".
+ * Equipamentos de linha (norma pág. 82/83), medidos sobre a figura da norma.
+ * Convenção: origem (0,0) = PONTO DE LIGAÇÃO (fim do traço de entrada); o traço entra
+ * pela esquerda (−x) e o símbolo fica à direita. Para ligar a um poste, gira-se o
+ * símbolo para que +x aponte para fora do poste. Unidade: círculo "a instalar" = 1,5.
  */
-const TETA = 27;
+const L_TRACO = 3.5; // comprimento do traço de entrada
+const traco = (): Prim => ({ k: "l", a: [-L_TRACO, 0], b: [0, 0] });
+
+/** Chave-fusível, abertura com carga: "S" de dois meio-discos pretos + lâmina inclinada. */
 const chaveGlifo: Prim[] = (() => {
-  const d: Pt = [Math.cos((TETA * Math.PI) / 180), Math.sin((TETA * Math.PI) / 180)];
-  const L = 0.95;
-  const p0: Pt = [-L * d[0], -L * d[1]];
-  const p1: Pt = [L * d[0], L * d[1]];
-  const c1: Pt = [p0[0] / 2, p0[1] / 2];
-  const c2: Pt = [p1[0] / 2, p1[1] / 2];
-  const r = L / 2;
+  const U = 1.5;
+  const P0: Pt = [0, 0];
+  const M: Pt = [1.2, 0.69];
+  const M2: Pt = [1.17, 0.69];
+  const P1: Pt = [2.325, 1.305];
+  const c1: Pt = [(P0[0] + M[0]) / 2, (P0[1] + M[1]) / 2];
+  const c2: Pt = [(M2[0] + P1[0]) / 2, (M2[1] + P1[1]) / 2];
+  const r1 = Math.hypot(M[0] - P0[0], M[1] - P0[1]) / 2;
+  const r2 = Math.hypot(P1[0] - M2[0], P1[1] - M2[1]) / 2;
+  void U;
   return [
-    { k: "f", pts: meioDiscoEm(c1, r, TETA - 90) },
-    { k: "f", pts: meioDiscoEm(c2, r, TETA + 90) },
-    { k: "l", a: p0, b: p1 },
+    { k: "f", pts: meioDiscoEm(c1, r1, -60) },
+    { k: "f", pts: meioDiscoEm(c2, r2, 118) },
+    { k: "l", a: P0, b: P1 },
   ];
 })();
-const chaveParen: Prim[] = [
-  { k: "p", pts: arcoParenteses([1.55, -0.45], 0.45), fechada: false },
-  { k: "l", a: [1.55, -0.45], b: [2.5, -0.45] },
+const chaveParen = (cx: number): Prim[] => [
+  { k: "p", pts: arcoParenteses([cx, 0.015], 0.405), fechada: false },
+  { k: "l", a: [cx - 0.405, 0.015], b: [cx + 0.1, 0.015] },
 ];
 
-/** Barras de terra decrescentes (símbolo de aterramento / pé do para-raios). */
+/** Barras de terra decrescentes: 1ª barra em x=0 (ponto de ligação), recuo 0,3. */
 function barrasTerra(x0: number): Prim[] {
-  const alt = [0.9, 0.65, 0.4, 0.2];
-  return alt.map((h, i) => ({ k: "l", a: [x0 + i * 0.32, -h], b: [x0 + i * 0.32, h] }) as Prim);
+  const alt = [0.93, 0.69, 0.465, 0.23];
+  return alt.map((h, i) => ({ k: "l", a: [x0 + i * 0.3, -h], b: [x0 + i * 0.3, h] }) as Prim);
 }
-const aterrGlifo: Prim[] = barrasTerra(-0.5);
-const praioGlifo: Prim[] = [
-  { k: "f", pts: discoCheio([-1.0, 0], 0.22) },
-  { k: "f", pts: discoCheio([-0.5, 0], 0.22) },
-  ...barrasTerra(0.0),
+const aterrGlifo: Prim[] = barrasTerra(0);
+const praioGlifoInst: Prim[] = [
+  { k: "f", pts: discoCheio([-1.575, 0], 0.345) },
+  { k: "f", pts: discoCheio([-0.66, 0], 0.345) },
+  ...barrasTerra(0),
+];
+const praioGlifoExist: Prim[] = [
+  { k: "f", pts: discoCheio([-2.175, 0], 0.345) },
+  { k: "f", pts: discoCheio([-1.08, 0], 0.345) },
+  ...barrasTerra(0),
 ];
 
 const circExist: Prim[] = [
@@ -137,12 +150,12 @@ export const SIMBOLOS: Record<NomeSimbolo, Prim[]> = {
   ],
   TRAFO_EXIST: triExist,
   TRAFO_INSTALAR: [...triExist, { k: "f", pts: [[0, 1.2], [1.1, 1.2], [0, -1]] }],
-  CHAVE_FUSIVEL_EXIST: [...chaveGlifo, ...chaveParen],
-  CHAVE_FUSIVEL_INSTALAR: [{ k: "c", r: 1.6, cx: 0.2 }, ...chaveGlifo, { k: "p", pts: arcoParenteses([1.15, -0.4], 0.4), fechada: false }],
-  ATERRAMENTO_EXIST: aterrGlifo,
-  ATERRAMENTO_INSTALAR: [{ k: "c", r: 1.4, cx: 0.1 }, ...aterrGlifo],
-  PARARAIOS_EXIST: praioGlifo,
-  PARARAIOS_INSTALAR: [{ k: "c", r: 1.55, cx: -0.1 }, ...praioGlifo],
+  CHAVE_FUSIVEL_EXIST: [traco(), ...chaveGlifo, ...chaveParen(4.05)],
+  CHAVE_FUSIVEL_INSTALAR: [traco(), { k: "c", r: 1.5, cx: 1.35, cy: 0.615 }, ...chaveGlifo, ...chaveParen(2.655)],
+  ATERRAMENTO_EXIST: [traco(), ...aterrGlifo],
+  ATERRAMENTO_INSTALAR: [traco(), { k: "c", r: 1.5, cx: -0.105 }, ...aterrGlifo],
+  PARARAIOS_EXIST: [traco(), ...praioGlifoExist],
+  PARARAIOS_INSTALAR: [traco(), { k: "c", r: 1.5, cx: -0.39 }, ...praioGlifoInst],
 };
 
 /** Qual símbolo da norma representa cada tipo de ponto (undefined = sem símbolo próprio). */
