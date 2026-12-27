@@ -82,3 +82,17 @@ describe("marcas da cerca", () => {
     expect(p2.linhasLivres[0].marcas).toBeUndefined();
   });
 });
+
+import { editarMarcaCerca } from "./linhas";
+describe("mover marcas da cerca", () => {
+  it("grava posição do símbolo e nova posição na linha", () => {
+    const base = adicionarLinhaLivre(projetoVazio("t"), [{ lat: -20, lng: -49 }, { lat: -20, lng: -48.999 }], "cerca")!;
+    const p1 = adicionarMarcaCerca(base.projeto, base.id, "aterramento", { lat: -20, lng: -48.9995 });
+    const id = p1.linhasLivres[0].marcas![0].id;
+    const p2 = editarMarcaCerca(p1, base.id, id, { sim: { dx: -3, dy: 4 } });
+    expect(p2.linhasLivres[0].marcas![0].sim).toEqual({ dx: -3, dy: 4 });
+    const p3 = editarMarcaCerca(p2, base.id, id, { pos: { lat: -20, lng: -48.9992 }, sim: undefined });
+    expect(p3.linhasLivres[0].marcas![0].pos.lng).toBeCloseTo(-48.9992, 6);
+    expect(p3.linhasLivres[0].marcas![0].sim).toBeUndefined();
+  });
+});

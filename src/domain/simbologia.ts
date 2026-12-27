@@ -153,9 +153,9 @@ export const SIMBOLOS: Record<NomeSimbolo, Prim[]> = {
   CHAVE_FUSIVEL_EXIST: [traco(), ...chaveGlifo, ...chaveParen(4.05)],
   CHAVE_FUSIVEL_INSTALAR: [traco(), { k: "c", r: 1.5, cx: 1.35, cy: 0.615 }, ...chaveGlifo, ...chaveParen(2.655)],
   ATERRAMENTO_EXIST: [traco(), ...aterrGlifo],
-  ATERRAMENTO_INSTALAR: [{ k: "c", r: 1.5, cx: -0.105 }, traco(), ...aterrGlifo], // círculo por baixo: a haste vai até a 1ª barra
+  ATERRAMENTO_INSTALAR: [{ k: "c", r: 1.5, cx: -0.105 }, { k: "l", a: [-1.605, 0], b: [0, 0] }, ...aterrGlifo], // haste: da borda do círculo até a 1ª barra (emenda com a linha de fora)
   PARARAIOS_EXIST: [traco(), ...praioGlifoExist],
-  PARARAIOS_INSTALAR: [traco(), { k: "c", r: 1.5, cx: -0.39 }, ...praioGlifoInst],
+  PARARAIOS_INSTALAR: [{ k: "c", r: 1.5, cx: -0.39 }, { k: "l", a: [-1.89, 0], b: [0, 0] }, ...praioGlifoInst],
 };
 
 /** Qual símbolo da norma representa cada tipo de ponto (undefined = sem símbolo próprio). */

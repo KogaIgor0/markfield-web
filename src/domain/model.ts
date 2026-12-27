@@ -521,6 +521,8 @@ export interface MarcaCerca {
   id: string;
   tipo: "seccionamento" | "aterramento";
   pos: LatLng;
+  /** Aterramento: onde fica o símbolo, em mm de papel a partir de `pos` (arrastado na prancha). Sem valor = posição padrão. */
+  sim?: { dx: number; dy: number };
 }
 
 export interface LinhaLivre {

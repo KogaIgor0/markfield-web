@@ -8,7 +8,7 @@ import { verificarPadrao } from "./domain/padrao";
 import { PainelPonto } from "./ui/PainelPonto";
 import { PainelTrecho } from "./ui/PainelTrecho";
 import { PainelLinha } from "./ui/PainelLinha";
-import { ESTILOS_LINHA, acharLinha, adicionarMarcaCerca, removerMarcaCerca, adicionarLinhaLivre, editarLinhaLivre, infoEstiloLinha, removerLinhaLivre } from "./domain/linhas";
+import { ESTILOS_LINHA, acharLinha, adicionarMarcaCerca, editarMarcaCerca, removerMarcaCerca, adicionarLinhaLivre, editarLinhaLivre, infoEstiloLinha, removerLinhaLivre } from "./domain/linhas";
 import { importarKml, importarMkf, importarPacote, type RelatorioImport } from "./io/pacote";
 import { parseKmlRede } from "./io/kmlRede";
 import { mesclarProjetos, type RelatorioMerge } from "./domain/merge";
@@ -2401,6 +2401,7 @@ export function App() {
           materiais={materiais}
           onFechar={() => setMostrarPrancha(false)}
           onEditarPonto={(id, patch) => atualizar(editarPonto(projeto, id, patch))}
+          onEditarMarcaCerca={(lid, mid, patch) => atualizar(editarMarcaCerca(projeto, lid, mid, patch))}
           onEditarDados={(d) => atualizar(editarDadosPrancha(projeto, d))}
           onEscolherReferencia={() => { setMostrarPrancha(false); setModo("referencia"); }}
           areaBdgd={projeto?.areaBdgd}

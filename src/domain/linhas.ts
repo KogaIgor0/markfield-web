@@ -209,6 +209,19 @@ export function adicionarMarcaCerca(
   return editarLinhaLivre(projeto, linhaId, { marcas: [...(l.marcas ?? []), marca] });
 }
 
+export function editarMarcaCerca(
+  projeto: Projeto,
+  linhaId: string,
+  marcaId: string,
+  patch: Partial<Pick<MarcaCerca, "pos" | "sim">>,
+): Projeto {
+  const l = acharLinha(projeto, linhaId);
+  if (!l) return projeto;
+  return editarLinhaLivre(projeto, linhaId, {
+    marcas: (l.marcas ?? []).map((m) => (m.id === marcaId ? { ...m, ...patch } : m)),
+  });
+}
+
 export function removerMarcaCerca(projeto: Projeto, linhaId: string, marcaId: string): Projeto {
   const l = acharLinha(projeto, linhaId);
   if (!l) return projeto;

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import type { LatLng, Ponto, Projeto, TipoPonto } from "../domain/model";
+import type { LatLng, MarcaCerca, Ponto, Projeto, TipoPonto } from "../domain/model";
 import { ehTipoExistente, ehTipoNumerado, ehTipoTrafo } from "../domain/model";
 import type { DadosPrancha } from "../domain/model";
 import { Carimbo, CaixaLogo, DadosPranchaModal, LOGO_TOTAL } from "./CarimboPrancha";
@@ -61,6 +61,8 @@ interface Props {
   onFechar: () => void;
   /** Persiste edições de ponto (ex.: posição do balão) para sobreviver à navegação. */
   onEditarPonto?: (id: string, patch: PatchPonto) => void;
+  /** Persiste a posição de um seccionamento/aterramento da cerca (arrastado na prancha). */
+  onEditarMarcaCerca?: (linhaId: string, marcaId: string, patch: Partial<Pick<MarcaCerca, "pos" | "sim">>) => void;
   /** Grava os dados do carimbo (cliente, obra, responsável, concessionária, logotipo). */
   onEditarDados?: (dados: DadosPrancha) => void;
   /** Fecha a prancha e deixa o usuário clicar no mapa para escolher o ponto de referência (marco). */
@@ -74,7 +76,7 @@ type EscalaModo = "auto" | number;
 /** Pixels CSS por milímetro (padrão CSS: 96 px/inch, 1 inch = 25,4 mm). */
 const MM_TO_PX = 96 / 25.4;
 
-export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, onFechar, onEditarPonto, onEditarDados, onEscolherReferencia, areaBdgd }: Props) {
+export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, onFechar, onEditarPonto, onEditarMarcaCerca, onEditarDados, onEscolherReferencia, areaBdgd }: Props) {
   const [dadosAberto, setDadosAberto] = useState(false);
   /** null = folha da planta; número = página da memória de cálculo (0-based). */
   const [pagCalc, setPagCalc] = useState<number | null>(null);
@@ -131,6 +133,70 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
         setTimeout(() => { ignorarClique.current = false; }, 0);
       }
       setArrasto(null);
+    };
+    window.addEventListener("pointermove", mover);
+    window.addEventListener("pointerup", soltar, { once: true });
+  };
+  // Arrasto de seccionamento/aterramento da cerca: aterramento = ponta do símbolo (mm absolutos);
+  // seccionamento = desliza pela linha (posição e ângulo ao vivo).
+  const [arrastoMarca, setArrastoMarca] = useState<{ id: string; x: number; y: number; ang?: number } | null>(null);
+  const arrastarMarca = (
+    ev: React.PointerEvent,
+    linha: { id: string; pts: [number, number][] },
+    m: { id: string; tipo: "seccionamento" | "aterramento"; x: number; y: number },
+  ) => {
+    ev.stopPropagation();
+    ev.preventDefault();
+    const svg = (ev.currentTarget as SVGElement).ownerSVGElement;
+    if (!svg) return;
+    const paraPapel = (cx: number, cy: number): [number, number] | null => {
+      const mt = svg.getScreenCTM();
+      if (!mt) return null;
+      const pt = svg.createSVGPoint();
+      pt.x = cx; pt.y = cy;
+      const r = pt.matrixTransform(mt.inverse());
+      return [r.x, r.y];
+    };
+    const p0 = paraPapel(ev.clientX, ev.clientY);
+    let moveu = false;
+    // Seccionamento: ponto da linha mais próximo do ponteiro (segmento + fração).
+    const naLinha = (r: [number, number]) => {
+      let melhor = { d: Infinity, i: 0, t: 0, x: m.x, y: m.y, ang: 0 };
+      for (let i = 0; i + 1 < linha.pts.length; i++) {
+        const [ax, ay] = linha.pts[i], [bx, by] = linha.pts[i + 1];
+        const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+        const t = l2 < 1e-9 ? 0 : Math.max(0, Math.min(1, ((r[0] - ax) * dx + (r[1] - ay) * dy) / l2));
+        const x = ax + t * dx, y = ay + t * dy, d = Math.hypot(x - r[0], y - r[1]);
+        if (d < melhor.d) melhor = { d, i, t, x, y, ang: (Math.atan2(dy, dx) * 180) / Math.PI };
+      }
+      return melhor;
+    };
+    const mover = (e: PointerEvent) => {
+      const r = paraPapel(e.clientX, e.clientY);
+      if (!r) return;
+      if (!moveu && p0 && Math.hypot(r[0] - p0[0], r[1] - p0[1]) < 0.8) return;
+      moveu = true;
+      if (m.tipo === "aterramento") setArrastoMarca({ id: m.id, x: r[0], y: r[1] });
+      else { const q = naLinha(r); setArrastoMarca({ id: m.id, x: q.x, y: q.y, ang: q.ang }); }
+    };
+    const soltar = (e: PointerEvent) => {
+      window.removeEventListener("pointermove", mover);
+      const r = paraPapel(e.clientX, e.clientY);
+      if (moveu && r) {
+        if (m.tipo === "aterramento") {
+          onEditarMarcaCerca?.(linha.id, m.id, { sim: { dx: r[0] - m.x, dy: r[1] - m.y } });
+        } else {
+          const q = naLinha(r);
+          const cam = projeto.linhasLivres.find((l) => l.id === linha.id)?.caminho;
+          if (cam && cam[q.i] && cam[q.i + 1]) {
+            const a = cam[q.i], b = cam[q.i + 1];
+            onEditarMarcaCerca?.(linha.id, m.id, { pos: { lat: a.lat + (b.lat - a.lat) * q.t, lng: a.lng + (b.lng - a.lng) * q.t } });
+          }
+        }
+        ignorarClique.current = true;
+        setTimeout(() => { ignorarClique.current = false; }, 0);
+      }
+      setArrastoMarca(null);
     };
     window.addEventListener("pointermove", mover);
     window.addEventListener("pointerup", soltar, { once: true });
@@ -457,7 +523,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
   const linhasMm = useMemo(() => {
     if (!mostrarLinhas) return [];
     const m = 15;
-    const saida: { id: string; estilo: (typeof ESTILOS_LINHA_PRANCHA)[number]; pts: [number, number][]; rotulo: string; marcas: { tipo: "seccionamento" | "aterramento"; x: number; y: number; ang: number }[] }[] = [];
+    const saida: { id: string; estilo: (typeof ESTILOS_LINHA_PRANCHA)[number]; pts: [number, number][]; rotulo: string; marcas: { id: string; tipo: "seccionamento" | "aterramento"; x: number; y: number; ang: number; sim?: { dx: number; dy: number } }[] }[] = [];
     for (const l of projeto.linhasLivres) {
       const est = l.estilo ?? "continua";
       if (!ESTILOS_LINHA_PRANCHA.includes(est)) continue;
@@ -476,7 +542,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
           const d = Math.hypot(ax + t * dx - mx, ay + t * dy - my);
           if (d < melhor.d) melhor = { d, ang: (Math.atan2(dy, dx) * 180) / Math.PI };
         }
-        return { tipo: mc.tipo, x: mx, y: my, ang: melhor.ang };
+        return { id: mc.id, tipo: mc.tipo, x: mx, y: my, ang: melhor.ang, sim: mc.sim };
       });
       saida.push({ id: l.id, estilo: est, pts, rotulo: est === "cerca" ? rotuloCerca(l.cerca) : "", marcas });
     }
@@ -907,32 +973,48 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
               return (
                 <g key={`ln-${l.id}`} data-camada={info.camadaDxf}>
                   <SimboloLinhaLivre estilo={l.estilo} d={d} marcas={l.estilo === "cerca" ? marcasXAoLongo(l.pts) : ""} />
-                  {l.marcas.map((m, i) =>
-                    m.tipo === "seccionamento" ? (
-                      <g key={`sc-${i}`} data-camada="MF_CERCA_SECCIONAMENTO" transform={`translate(${m.x.toFixed(2)} ${m.y.toFixed(2)}) rotate(${m.ang.toFixed(2)}) scale(0.6)`}>
-                        {/* Elo isolante: cápsula com uma argola (anel + ponto) em cada ponta — proporção do desenho do projetista. */}
-                        <rect x={-2.5} y={-1.0} width={5.0} height={2.0} rx={1.0} fill="#fff" stroke="#000" strokeWidth={0.28} />
-                        <circle cx={-1.5} cy={0} r={0.55} fill="none" stroke="#000" strokeWidth={0.28} />
-                        <circle cx={1.5} cy={0} r={0.55} fill="none" stroke="#000" strokeWidth={0.28} />
-                        <circle cx={-1.5} cy={0} r={0.12} fill="none" stroke="#000" strokeWidth={0.3} />
-                        <circle cx={1.5} cy={0} r={0.12} fill="none" stroke="#000" strokeWidth={0.3} />
-                      </g>
-                    ) : (
+                  {l.marcas.map((m0, i) => {
+                    const vivo = arrastoMarca && arrastoMarca.id === m0.id ? arrastoMarca : null;
+                    if (m0.tipo === "seccionamento") {
+                      const m = vivo ? { ...m0, x: vivo.x, y: vivo.y, ang: vivo.ang ?? m0.ang } : m0;
+                      return (
+                        <g key={`sc-${i}`} data-camada="MF_CERCA_SECCIONAMENTO" transform={`translate(${m.x.toFixed(2)} ${m.y.toFixed(2)}) rotate(${m.ang.toFixed(2)}) scale(0.6)`}>
+                          {/* Elo isolante: cápsula com uma argola (anel + ponto) em cada ponta — proporção do desenho do projetista. */}
+                          <rect x={-2.5} y={-1.0} width={5.0} height={2.0} rx={1.0} fill="#fff" stroke="#000" strokeWidth={0.28} />
+                          <circle cx={-1.5} cy={0} r={0.55} fill="none" stroke="#000" strokeWidth={0.28} />
+                          <circle cx={1.5} cy={0} r={0.55} fill="none" stroke="#000" strokeWidth={0.28} />
+                          <circle cx={-1.5} cy={0} r={0.12} fill="none" stroke="#000" strokeWidth={0.3} />
+                          <circle cx={1.5} cy={0} r={0.12} fill="none" stroke="#000" strokeWidth={0.3} />
+                          {/* alça de arrasto (fora do PDF/DXF): desliza pela cerca */}
+                          <circle data-sem-dxf="1" cx={0} cy={0} r={4.5} fill="rgba(0,0,0,0)" stroke="none" style={{ cursor: "move" }}
+                            onPointerDown={(ev) => arrastarMarca(ev, l, m0)}>
+                            <title>Arraste para deslizar pela cerca</title>
+                          </circle>
+                        </g>
+                      );
+                    }
+                    // Aterramento: haste da cerca até o símbolo; a ponta do símbolo é arrastável (como os equipamentos do poste).
+                    const E = 1.5, stub = L_TRACO * E, hasteMm = 2.4;
+                    const nx = Math.cos(((m0.ang - 90) * Math.PI) / 180), ny = Math.sin(((m0.ang - 90) * Math.PI) / 180);
+                    let ex = m0.x + nx * (hasteMm + stub), ey = m0.y + ny * (hasteMm + stub);
+                    if (m0.sim) { ex = m0.x + m0.sim.dx; ey = m0.y + m0.sim.dy; }
+                    if (vivo) { ex = vivo.x; ey = vivo.y; }
+                    let vx = ex - m0.x, vy = ey - m0.y, len = Math.hypot(vx, vy);
+                    if (len < stub + 1) { if (len < 1e-6) { vx = nx; vy = ny; len = 1; } const k = (stub + 1) / len; ex = m0.x + vx * k; ey = m0.y + vy * k; vx = ex - m0.x; vy = ey - m0.y; len = Math.hypot(vx, vy); }
+                    const ux = vx / len, uy = vy / len;
+                    const angS = (Math.atan2(uy, ux) * 180) / Math.PI;
+                    return (
                       <g key={`at-${i}`} data-camada="MF_CERCA_ATERRAMENTO">
-                        {/* Mesma construção do aterramento da rede: haste da cerca até o símbolo (círculo + barras). */}
-                        {(() => {
-                          const E = 1.5, stub = L_TRACO * E, hasteMm = 2.4;
-                          const nx = Math.cos(((m.ang - 90) * Math.PI) / 180), ny = Math.sin(((m.ang - 90) * Math.PI) / 180);
-                          return (
-                            <>
-                              <line x1={m.x} y1={m.y} x2={m.x + nx * hasteMm} y2={m.y + ny * hasteMm} stroke="#000" strokeWidth={0.28} />
-                              <SimboloSvg nome="ATERRAMENTO_INSTALAR" x={m.x + nx * (hasteMm + stub)} y={m.y + ny * (hasteMm + stub)} e={E} sw={0.28} rot={m.ang - 90} />
-                            </>
-                          );
-                        })()}
+                        <line x1={m0.x} y1={m0.y} x2={ex - ux * stub} y2={ey - uy * stub} stroke="#000" strokeWidth={0.28} />
+                        <SimboloSvg nome="ATERRAMENTO_INSTALAR" x={ex} y={ey} e={E} sw={0.28} rot={angS} />
+                        <circle data-sem-dxf="1" cx={ex} cy={ey} r={3.4} fill="rgba(0,0,0,0)" stroke="none" style={{ cursor: "move" }}
+                          onPointerDown={(ev) => arrastarMarca(ev, l, m0)}
+                          onDoubleClick={() => onEditarMarcaCerca?.(l.id, m0.id, { sim: undefined })}>
+                          <title>Arraste para reposicionar · duplo clique: posição padrão</title>
+                        </circle>
                       </g>
-                    ),
-                  )}
+                    );
+                  })}
                   {l.rotulo && (() => {
                     const t = posicaoTextoLinha(l.pts);
                     return t ? (
