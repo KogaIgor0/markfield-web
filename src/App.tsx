@@ -1036,7 +1036,7 @@ export function App() {
     if (!projeto) return;
     try {
       const dxf = gerarDxfCadastro(projeto);
-      const base = (projeto.meta.nome || "projeto").replace(/[^\p{L}\p{N}_-]+/gu, "_");
+      const base = (projeto.meta.nome || "projeto").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9_-]+/g, "_");
       baixar(new Blob([dxf], { type: "application/dxf" }), `${base}-cadastro.dxf`);
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Falha ao exportar o DXF.");

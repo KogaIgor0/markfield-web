@@ -558,7 +558,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
     const svgEl = document.querySelector("svg.prancha-svg");
     if (!svgEl) return;
     const dxf = svgParaDxf(svgEl);
-    const base = (projeto.meta.nome || "projeto").replace(/[^\p{L}\p{N}_-]+/gu, "_");
+    const base = (projeto.meta.nome || "projeto").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9_-]+/g, "_");
     const folhaN = pagCalc !== null ? `-calculo${pagCalc + 1}` : celulas && celulas.length > 1 ? `-folha${(celulaIdx ?? 0) + 1}` : "";
     baixar(new Blob([dxf], { type: "application/dxf" }), `${base}-prancha${folhaN}.dxf`);
   };

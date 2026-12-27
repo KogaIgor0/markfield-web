@@ -627,10 +627,14 @@ export function svgParaDxf(svg: Element, _op: OpcoesSvgDxf = {}): string {
   let stTab = rec(0, "TABLE") + rec(2, "STYLE") + rec(70, 2);
   for (const nome of ["STANDARD", ESTILO_TEXTO]) {
     stTab += rec(0, "STYLE") + rec(2, nome) + rec(70, 0) + rec(40, "0.0") + rec(41, "1.0") + rec(50, "0.0") +
-      rec(71, 0) + rec(42, "2.5") + rec(3, FONTE_TEXTO) + rec(4, "") +
+      rec(71, 0) + rec(42, "2.5") + rec(3, FONTE_TEXTO) +
       rec(1001, "ACAD") + rec(1000, "Arial") + rec(1071, 0);
   }
   stTab += rec(0, "ENDTAB");
+
+  // R12: todo aplicativo citado em dados estendidos (1001) deve constar na tabela APPID.
+  const appTab = rec(0, "TABLE") + rec(2, "APPID") + rec(70, 1) +
+    rec(0, "APPID") + rec(2, "ACAD") + rec(70, 0) + rec(0, "ENDTAB");
 
   let layTab = rec(0, "TABLE") + rec(2, "LAYER") + rec(70, camadas.size);
   for (const c of camadas) layTab += rec(0, "LAYER") + rec(2, c) + rec(70, 0) + rec(62, 7) + rec(6, "CONTINUOUS");
@@ -651,7 +655,7 @@ export function svgParaDxf(svg: Element, _op: OpcoesSvgDxf = {}): string {
     rec(9, "$LTSCALE") + rec(40, "1.0") +
     rec(9, "$TEXTSTYLE") + rec(7, ESTILO_TEXTO) +
     rec(0, "ENDSEC") +
-    rec(0, "SECTION") + rec(2, "TABLES") + ltTab + stTab + layTab + rec(0, "ENDSEC") +
+    rec(0, "SECTION") + rec(2, "TABLES") + appTab + ltTab + stTab + layTab + rec(0, "ENDSEC") +
     blk +
     rec(0, "SECTION") + rec(2, "ENTITIES") + ent + rec(0, "ENDSEC") +
     rec(0, "EOF")
