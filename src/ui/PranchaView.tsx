@@ -909,7 +909,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                   <SimboloLinhaLivre estilo={l.estilo} d={d} marcas={l.estilo === "cerca" ? marcasXAoLongo(l.pts) : ""} />
                   {l.marcas.map((m, i) =>
                     m.tipo === "seccionamento" ? (
-                      <g key={`sc-${i}`} data-camada="MF_CERCA_SECCIONAMENTO" transform={`translate(${m.x.toFixed(2)} ${m.y.toFixed(2)}) rotate(${m.ang.toFixed(2)}) scale(0.8)`}>
+                      <g key={`sc-${i}`} data-camada="MF_CERCA_SECCIONAMENTO" transform={`translate(${m.x.toFixed(2)} ${m.y.toFixed(2)}) rotate(${m.ang.toFixed(2)}) scale(0.6)`}>
                         {/* Elo isolante: cápsula com uma argola (anel + ponto) em cada ponta — proporção do desenho do projetista. */}
                         <rect x={-2.5} y={-1.0} width={5.0} height={2.0} rx={1.0} fill="#fff" stroke="#000" strokeWidth={0.28} />
                         <circle cx={-1.5} cy={0} r={0.55} fill="none" stroke="#000" strokeWidth={0.28} />
@@ -919,19 +919,17 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                       </g>
                     ) : (
                       <g key={`at-${i}`} data-camada="MF_CERCA_ATERRAMENTO">
-                        {/* Haste da cerca até o símbolo (DIS-NOR-012: haste longa + círculo + barras decrescentes). */}
-                        <line
-                          x1={m.x} y1={m.y}
-                          x2={m.x + Math.cos(((m.ang - 90) * Math.PI) / 180) * 2.2}
-                          y2={m.y + Math.sin(((m.ang - 90) * Math.PI) / 180) * 2.2}
-                          stroke="#000" strokeWidth={0.25}
-                        />
-                        <SimboloSvg
-                          nome="ATERRAMENTO_INSTALAR"
-                          x={m.x + Math.cos(((m.ang - 90) * Math.PI) / 180) * (2.2 + L_TRACO * 0.8)}
-                          y={m.y + Math.sin(((m.ang - 90) * Math.PI) / 180) * (2.2 + L_TRACO * 0.8)}
-                          e={0.8} sw={0.25} rot={m.ang - 90}
-                        />
+                        {/* Mesma construção do aterramento da rede: haste da cerca até o símbolo (círculo + barras). */}
+                        {(() => {
+                          const E = 1.5, stub = L_TRACO * E, hasteMm = 2.4;
+                          const nx = Math.cos(((m.ang - 90) * Math.PI) / 180), ny = Math.sin(((m.ang - 90) * Math.PI) / 180);
+                          return (
+                            <>
+                              <line x1={m.x} y1={m.y} x2={m.x + nx * hasteMm} y2={m.y + ny * hasteMm} stroke="#000" strokeWidth={0.28} />
+                              <SimboloSvg nome="ATERRAMENTO_INSTALAR" x={m.x + nx * (hasteMm + stub)} y={m.y + ny * (hasteMm + stub)} e={E} sw={0.28} rot={m.ang - 90} />
+                            </>
+                          );
+                        })()}
                       </g>
                     ),
                   )}
@@ -1840,7 +1838,7 @@ function PainelDireito({
         ))}
       {temSecc && (
         <SimbLinha dy={79 + linhasLegenda.length * 5} label="Seccionamento de cerca">
-          <g transform="translate(1.2, -0.8) scale(0.8)">
+          <g transform="translate(1.2, -0.8) scale(0.6)">
             <rect x={-2.5} y={-1.0} width={5.0} height={2.0} rx={1.0} fill="#fff" stroke="#000" strokeWidth={0.28} />
             <circle cx={-1.5} cy={0} r={0.55} fill="none" stroke="#000" strokeWidth={0.28} />
             <circle cx={1.5} cy={0} r={0.55} fill="none" stroke="#000" strokeWidth={0.28} />

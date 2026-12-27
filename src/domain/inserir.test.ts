@@ -125,3 +125,20 @@ describe("direcoesDePonto — sentido carga pela rota", () => {
     expect(d.estenderCargaAzimute!).toBeCloseTo(90, 0);
   });
 });
+
+import { renumerarPelaRota } from "./numeracao";
+describe("renumeração fonte → carga", () => {
+  it("insere no vão e renumera pela rota", () => {
+    const base = proj([P("a", 0, 0, { numero: "1", ehFonte: true }), P("b", 100, 0, { numero: "2" })], [tr("t1", "a", "b")]);
+    const r = inserirNoVao(base, "a", "b", 40);
+    expect(ehErro(r)).toBe(false);
+    if (ehErro(r)) return;
+    const num = (id: string) => r.projeto.pontos.find((x) => x.id === id)!.numero;
+    expect([num("a"), num(r.id), num("b")]).toEqual(["1", "2", "3"]);
+    expect(renumerarPelaRota(r.projeto)).toBe(r.projeto); // idempotente
+  });
+  it("sem fonte não mexe nos números", () => {
+    const base = proj([P("a", 0, 0, { numero: "7" })]);
+    expect(renumerarPelaRota(base)).toBe(base);
+  });
+});

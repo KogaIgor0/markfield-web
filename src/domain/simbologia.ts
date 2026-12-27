@@ -153,7 +153,7 @@ export const SIMBOLOS: Record<NomeSimbolo, Prim[]> = {
   CHAVE_FUSIVEL_EXIST: [traco(), ...chaveGlifo, ...chaveParen(4.05)],
   CHAVE_FUSIVEL_INSTALAR: [traco(), { k: "c", r: 1.5, cx: 1.35, cy: 0.615 }, ...chaveGlifo, ...chaveParen(2.655)],
   ATERRAMENTO_EXIST: [traco(), ...aterrGlifo],
-  ATERRAMENTO_INSTALAR: [traco(), { k: "c", r: 1.5, cx: -0.105 }, ...aterrGlifo],
+  ATERRAMENTO_INSTALAR: [{ k: "c", r: 1.5, cx: -0.105 }, traco(), ...aterrGlifo], // círculo por baixo: a haste vai até a 1ª barra
   PARARAIOS_EXIST: [traco(), ...praioGlifoExist],
   PARARAIOS_INSTALAR: [traco(), { k: "c", r: 1.5, cx: -0.39 }, ...praioGlifoInst],
 };

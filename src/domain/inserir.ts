@@ -1,3 +1,4 @@
+import { renumerarPelaRota } from "./numeracao";
 import { novoId } from "./ids";
 import { deUtm, paraUtm } from "../geo/utm";
 import { normalizarAzimute } from "./esforco";
@@ -111,11 +112,13 @@ export function estenderPonto(
     origem: "web",
   };
   return {
-    projeto: tocar({
-      ...projeto,
-      pontos: [...projeto.pontos, ponto],
-      trechos: [...projeto.trechos, trecho],
-    }),
+    projeto: renumerarPelaRota(
+      tocar({
+        ...projeto,
+        pontos: [...projeto.pontos, ponto],
+        trechos: [...projeto.trechos, trecho],
+      }),
+    ),
     id,
   };
 }
@@ -195,11 +198,13 @@ export function inserirNoVao(
     observacao: t.observacao,
   };
   return {
-    projeto: tocar({
-      ...projeto,
-      pontos: [...projeto.pontos, ponto],
-      trechos: [...projeto.trechos.filter((x) => x.id !== t.id), tA, tB],
-    }),
+    projeto: renumerarPelaRota(
+      tocar({
+        ...projeto,
+        pontos: [...projeto.pontos, ponto],
+        trechos: [...projeto.trechos.filter((x) => x.id !== t.id), tA, tB],
+      }),
+    ),
     id,
   };
 }
