@@ -1,3 +1,4 @@
+import type { PacoteProjeto } from "./pacote";
 /**
  * Modelo de domínio do Markfield Web.
  *
@@ -688,6 +689,13 @@ export interface ProjetoMeta {
    * `.mkf` com esse valor). Preservado no round-trip; distinto de `tipoRede`.
    */
   tipo?: string;
+  /**
+   * Pacote do projeto: concessionária + tipo de projeto (checklist de projeto particular).
+   * Ausente = ainda é um levantamento (ou arquivo antigo). Campo aditivo; o app ignora.
+   */
+  pacote?: PacoteProjeto;
+  /** De qual levantamento (arquivo do app) este projeto foi criado. */
+  levantamentoOrigem?: { projetoId?: string; nome?: string };
   criadoEm: string; // ISO 8601
   atualizadoEm: string; // ISO 8601
 }

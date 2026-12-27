@@ -2137,7 +2137,7 @@ body {
   border-radius: 5px;
   margin-right: 6px;
   min-width: 0;
-  max-width: 220px;
+  max-width: 480px;
   flex-shrink: 1;
 }
 .ct-dist-badge {
@@ -2873,3 +2873,33 @@ body {
 @media print { .prancha-btn-dados, .dp-fundo { display: none !important; } }
 .dp-chk { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink); margin-bottom: 8px; }
 .dp-campos select { font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--hair); border-radius: 6px; color: var(--ink); background: #fff; min-width: 0; }
+
+/* ── Criar projeto: concessionária + tipo; faixa do levantamento ── */
+.np-intro { margin: 0 0 4px; font-size: 13px; line-height: 1.45; color: var(--cr-muted); }
+.np-intro strong { color: var(--cr-fg); }
+.np-tipos { display: grid; gap: 8px; }
+.np-tipo {
+  text-align: left; padding: 9px 12px; border-radius: 8px; cursor: pointer;
+  background: transparent; color: var(--cr-fg); font: inherit;
+  border: 1.5px solid var(--cr-border);
+}
+.np-tipo strong { display: block; font-size: 13px; }
+.np-tipo small { color: var(--cr-muted); font-size: 11.5px; }
+.np-tipo:hover { border-color: var(--cr-muted); }
+.np-tipo.on { border-color: #f59e0b; background: rgba(245, 158, 11, 0.1); }
+.faixa-levantamento {
+  position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 20;
+  display: flex; align-items: center; gap: 12px; padding: 7px 8px 7px 14px; border-radius: 999px;
+  background: rgba(19, 32, 43, 0.94); border: 1px solid #f59e0b; color: #fff; font-size: 13px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+.faixa-levantamento button {
+  background: #f59e0b; color: #1b1405; border: 0; border-radius: 999px; padding: 5px 14px;
+  font: inherit; font-weight: 600; cursor: pointer;
+}
+.ct-tipo-badge {
+  font-size: 11px; padding: 2px 8px; border-radius: 999px; margin-left: 6px;
+  background: rgba(245, 158, 11, 0.16); color: #f59e0b; white-space: nowrap;
+}
+.ct-tipo-badge { flex-shrink: 0; }
+.ct-proj-name { min-width: 60px; }

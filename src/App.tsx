@@ -49,6 +49,7 @@ import { PainelRede } from "./ui/PainelRede";
 import { PainelElementoExistente } from "./ui/PainelElementoExistente";
 import { PranchaView } from "./ui/PranchaView";
 import { NovoProjetoModal } from "./ui/NovoProjetoModal";
+import { criarProjetoDeLevantamento, definirPacote, ehLevantamento, nomeTipoProjeto, semPacote, type PacoteProjeto } from "./domain/pacote";
 import { BDGD_CAMADAS_PADRAO, type BdgdCarregamentoResultado } from "./map/bdgd";
 import { corrigirElementoAreaBdgd } from "./domain/prancha";
 import type { FeatureCollection } from "geojson";
@@ -149,6 +150,9 @@ export function App() {
   const [mostrarCamadas, setMostrarCamadas] = useState(false);
   const [mostrarRede, setMostrarRede] = useState(false);
   const [novoProjetoAberto, setNovoProjetoAberto] = useState(false);
+  /** "Deseja criar um projeto?" (levantamento do app) e classificação de arquivo sem tipo. */
+  const [criarDeLevAberto, setCriarDeLevAberto] = useState(false);
+  const [classificarAberto, setClassificarAberto] = useState(false);
   const [projetosAberto, setProjetosAberto] = useState(false);
   /** Id da entrada no IndexedDB correspondente ao projeto aberto (null = não registrado ainda). */
   const [dbId, setDbId] = useState<string | null>(null);
@@ -685,6 +689,8 @@ export function App() {
         blobs: resultado.imagens,
         relatorio: resultado.relatorio,
       });
+      // Levantamento do app: pergunta "Deseja criar um projeto?".
+      setCriarDeLevAberto(ehLevantamento(resultado.projeto));
       setSelecionadoId(null);
       setSelecionadoTrechoId(null);
       setLigarDeId(null);
@@ -801,6 +807,7 @@ export function App() {
       });
       setDbId(entry.dbId);
       setBdgdFonteId(entry.distribuidoraId);
+      setCriarDeLevAberto(ehLevantamento(resultado.projeto));
       setSelecionadoId(null);
       setSelecionadoTrechoId(null);
       setLigarDeId(null);
@@ -898,8 +905,8 @@ export function App() {
    * disco desde o primeiro momento.  Se o navegador não suportar a API
    * (Firefox) faz download imediato e segue normalmente.
    */
-  const criarESalvar = useCallback(async (nome: string, distribuidoraId: string) => {
-    const proj = projetoVazio(nome);
+  const criarESalvar = useCallback(async (nome: string, distribuidoraId: string, pacote: PacoteProjeto) => {
+    const proj = definirPacote(projetoVazio(nome), pacote);
     const blobs: Map<string, Uint8Array> = new Map();
 
     try {
@@ -951,6 +958,34 @@ export function App() {
       setErro(e instanceof Error ? e.message : "Falha ao criar o projeto.");
     }
   }, []);
+
+  /** "Deseja criar projeto?": cria o projeto como CÓPIA do levantamento (que fica intacto). */
+  const criarProjetoDoLevantamento = useCallback(
+    (nome: string, pacote: PacoteProjeto) => {
+      if (!projeto) return;
+      const novo = criarProjetoDeLevantamento(projeto, { nome, pacote });
+      // Projeto novo: não herda o arquivo nem a entrada do histórico do levantamento.
+      fileHandleRef.current = null;
+      setDbId(null);
+      setEstado((e) => ({ ...e, projeto: novo }));
+      setSalvo(false);
+      setCriarDeLevAberto(false);
+      setSelecionadoId(null);
+      setSelecionadoTrechoId(null);
+      setMensagem(`Projeto "${nome}" criado a partir do levantamento. Clique em Salvar para guardá-lo (o levantamento original não foi alterado).`);
+    },
+    [projeto],
+  );
+
+  /** Arquivo sem concessionária/tipo (antigo, KML…): grava a escolha no próprio projeto. */
+  const classificarProjeto = useCallback(
+    (_nome: string, pacote: PacoteProjeto) => {
+      if (!projeto) return;
+      atualizar(definirPacote(projeto, pacote));
+      setClassificarAberto(false);
+    },
+    [projeto, atualizar],
+  );
 
   const exportarDxf = useCallback(() => {
     if (!projeto) return;
@@ -1150,6 +1185,9 @@ export function App() {
   const rel = estado.relatorio;
   const emAdd = typeof modo === "object";
   const emLigar = modo === "ligar";
+  /** Levantamento do app ainda não virou projeto: somente leitura. */
+  const levantamento = projeto ? ehLevantamento(projeto) : false;
+  const projetoSemPacote = projeto ? semPacote(projeto) : false;
 
   return (
     <div className="app-shell">
@@ -1165,6 +1203,8 @@ export function App() {
           <div className="ct-project">
             <span className="ct-dist-badge">{bdgdFonteId.toUpperCase()}</span>
             <span className="ct-proj-name">{projeto.meta.nome || "Sem nome"}</span>
+            {levantamento && <span className="ct-tipo-badge">LEVANTAMENTO</span>}
+            {projeto.meta.pacote && <span className="ct-tipo-badge">{nomeTipoProjeto(projeto.meta.pacote.tipoProjeto)}</span>}
             <button
               className="ct-fechar-projeto"
               onClick={fecharProjeto}
@@ -1183,12 +1223,12 @@ export function App() {
           <button className="cr-btn" onClick={() => setNovoProjetoAberto(true)}>
             Novo
           </button>
-          {projeto && (
+          {projeto && !levantamento && (
             <button className={`cr-btn${salvo ? "" : " unsaved"}`} onClick={() => void salvar()}>
               {salvo ? "Salvar" : "● Salvar"}
             </button>
           )}
-          {projeto && (
+          {projeto && !levantamento && (
             <button className="cr-btn" onClick={() => mergeInputRef.current?.click()} disabled={carregando}>
               Mesclar
             </button>
@@ -1198,9 +1238,11 @@ export function App() {
               DXF
             </button>
           )}
-          <button className="cr-btn" onClick={() => kmlInputRef.current?.click()}>
-            KML
-          </button>
+          {!levantamento && (
+            <button className="cr-btn" onClick={() => kmlInputRef.current?.click()}>
+              KML
+            </button>
+          )}
         </div>
 
 
@@ -1449,6 +1491,8 @@ export function App() {
         <nav className="chrome-toolbar-v">
           {projeto && (
             <>
+              {!levantamento && (
+              <>
               <span className="tv-group-label">Edição</span>
               <button
                 className={`tv-btn${emAdd ? " active" : ""}`}
@@ -1497,6 +1541,8 @@ export function App() {
                 <span className="tv-label">Dividir{longos.length ? ` ${longos.length}` : ""}</span>
               </button>
               <div className="tv-sep" />
+              </>
+              )}
               <span className="tv-group-label">Exibição</span>
               <button
                 className={`tv-btn${emMedir ? " active" : ""}`}
@@ -1530,6 +1576,8 @@ export function App() {
                 <span className="tv-label">Nums</span>
               </button>
               <div className="tv-sep" />
+              {!levantamento && (
+              <>
               <span className="tv-group-label">Projeto</span>
               <button
                 className={`tv-btn${modoRede ? " active-green" : ""}`}
@@ -1570,6 +1618,8 @@ export function App() {
                 <span className="tv-icon">📄</span>
                 <span className="tv-label">Prancha</span>
               </button>
+              </>
+              )}
 {/* Botão "Área" (captura BDGD) desativado: a rede existente vem do levantamento do app. */}
             </>
           )}
@@ -1584,6 +1634,18 @@ export function App() {
         onDragLeave={() => setArrastando(false)}
         onDrop={aoSoltar}
       >
+        {projeto && levantamento && (
+          <div className="faixa-levantamento">
+            <span>Levantamento de campo — somente leitura</span>
+            <button onClick={() => setCriarDeLevAberto(true)}>Criar projeto</button>
+          </div>
+        )}
+        {projeto && projetoSemPacote && (
+          <div className="faixa-levantamento">
+            <span>Projeto sem concessionária e tipo definidos</span>
+            <button onClick={() => setClassificarAberto(true)}>Definir</button>
+          </div>
+        )}
         <MapCanvas
           projeto={projeto}
           imagens={estado.imagens}
@@ -1845,7 +1907,7 @@ export function App() {
         )}
         {/* ─────────────────────────────────────────── */}
 
-        {selecionado && projeto && (
+        {selecionado && projeto && !levantamento && (
           <PainelPonto
             key={`${selecionado.id}:${selecionado.wgs84.lat},${selecionado.wgs84.lng}`}
             ponto={selecionado}
@@ -1880,7 +1942,7 @@ export function App() {
           />
         )}
 
-        {selecionadoTrecho && projeto && (
+        {selecionadoTrecho && projeto && !levantamento && (
           <PainelTrecho
             key={selecionadoTrecho.id}
             trecho={selecionadoTrecho}
@@ -2211,8 +2273,26 @@ export function App() {
 
       {novoProjetoAberto && (
         <NovoProjetoModal
-          onCriar={(nome, distribuidoraId) => void criarESalvar(nome, distribuidoraId)}
+          modo="novo"
+          onConfirmar={(nome, pacote) => void criarESalvar(nome, "elektro", pacote)}
           onCancelar={() => setNovoProjetoAberto(false)}
+        />
+      )}
+
+      {criarDeLevAberto && projeto && levantamento && (
+        <NovoProjetoModal
+          modo="levantamento"
+          nomeInicial={projeto.meta.nome}
+          onConfirmar={criarProjetoDoLevantamento}
+          onCancelar={() => setCriarDeLevAberto(false)}
+        />
+      )}
+
+      {classificarAberto && projeto && projetoSemPacote && (
+        <NovoProjetoModal
+          modo="classificar"
+          onConfirmar={classificarProjeto}
+          onCancelar={() => setClassificarAberto(false)}
         />
       )}
     </div>
