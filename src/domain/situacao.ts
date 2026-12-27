@@ -1,4 +1,4 @@
-import type { LatLng, Ponto, Projeto } from "./model";
+import type { LatLng, Ponto, Projeto, RotaSituacao } from "./model";
 import { ehTipoExistente, ehTipoNumerado, ehTipoTrafo } from "./model";
 
 /**
@@ -8,7 +8,7 @@ import { ehTipoExistente, ehTipoNumerado, ehTipoTrafo } from "./model";
  */
 
 /** Raios padrão (m) oferecidos para a planta de situação. */
-export const RAIOS_M = [150, 250, 400, 600, 1000, 1500, 2500, 4000] as const;
+export const RAIOS_M = [150, 250, 400, 600, 1000, 1500, 2500, 4000, 6000, 10000, 15000, 25000] as const;
 
 const M_POR_GRAU_LAT = 110574;
 const M_POR_GRAU_LNG_EQ = 111320;
@@ -82,6 +82,15 @@ export interface GeometriaPlanta {
   /** Distância em linha reta marco → destino (m) e azimute (°, 0=N). */
   distM?: number;
   azimute?: number;
+  /** Rota pelas ruas, quando calculada e ainda válida para este marco/obra. */
+  rota?: RotaSituacao;
+}
+
+/** A rota guardada ainda corresponde ao marco e à obra atuais? */
+export function rotaValida(rota: RotaSituacao | undefined, marco: LatLng, obra: LatLng): rota is RotaSituacao {
+  if (!rota) return false;
+  const k = (c: LatLng) => `${c.lat.toFixed(5)},${c.lng.toFixed(5)}`;
+  return rota.chave === `${k(marco)};${k(obra)}`;
 }
 
 /** Azimute (° 0=N, horário) de `a` para `b`, em projeção local. */
@@ -100,9 +109,19 @@ export function geometriaPlanta(projeto: Projeto, destinoPt: Ponto): GeometriaPl
   if (ref && Number.isFinite(ref.lat) && Number.isFinite(ref.lng)) {
     const f = projecaoLocal(destino);
     const q = f({ lat: ref.lat, lng: ref.lng }); // marco relativo ao destino
-    const centro = { lat: destino.lat + q.y / 2 / M_POR_GRAU_LAT, lng: destino.lng + q.x / 2 / (M_POR_GRAU_LNG_EQ * Math.cos((destino.lat * Math.PI) / 180)) };
-    const raioM = Math.max(120, (Math.max(Math.abs(q.x), Math.abs(q.y)) / 2) * 1.35 + 40);
-    return { centro, raioM, destino, referencia: ref, distM: Math.hypot(q.x, q.y), azimute: azimuteEntre({ lat: ref.lat, lng: ref.lng }, destino) };
+    const rota = rotaValida(projeto.meta.dadosPrancha?.situacao?.rota, ref, destino)
+      ? projeto.meta.dadosPrancha!.situacao!.rota
+      : undefined;
+    // Caixa que enquadra marco, obra e (se houver) todos os vértices da rota.
+    let minX = Math.min(0, q.x), maxX = Math.max(0, q.x), minY = Math.min(0, q.y), maxY = Math.max(0, q.y);
+    for (const [la, ln] of rota?.pts ?? []) {
+      const r = f({ lat: la, lng: ln });
+      minX = Math.min(minX, r.x); maxX = Math.max(maxX, r.x); minY = Math.min(minY, r.y); maxY = Math.max(maxY, r.y);
+    }
+    const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+    const centro = { lat: destino.lat + cy / M_POR_GRAU_LAT, lng: destino.lng + cx / (M_POR_GRAU_LNG_EQ * Math.cos((destino.lat * Math.PI) / 180)) };
+    const raioM = Math.max(120, (Math.max(maxX - minX, maxY - minY) / 2) * 1.3 + 40);
+    return { centro, raioM, destino, referencia: ref, distM: Math.hypot(q.x, q.y), azimute: azimuteEntre({ lat: ref.lat, lng: ref.lng }, destino), rota };
   }
   return { centro: destino, raioM: raioPlantaM(projeto, destino), destino };
 }

@@ -5,7 +5,7 @@ import { ehTipoExistente, ehTipoNumerado, ehTipoTrafo } from "../domain/model";
 import type { DadosPrancha } from "../domain/model";
 import { Carimbo, CaixaLogo, DadosPranchaModal, LOGO_TOTAL } from "./CarimboPrancha";
 import { PlantaSituacao, PLANTA_H } from "./PlantaSituacao";
-import { FolhaCalculo, paginarCalculo } from "./FolhaCalculo";
+import { FolhaCalculo, layoutCalculo, paginarCalculo } from "./FolhaCalculo";
 import { geometriaPlanta, pontoReferencia, situacaoAtiva } from "../domain/situacao";
 import { quebrarObservacao } from "../domain/observacao";
 import { posicaoTextoPonto } from "../domain/posicaoTexto";
@@ -75,7 +75,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
   /** null = folha da planta; número = página da memória de cálculo (0-based). */
   const [pagCalc, setPagCalc] = useState<number | null>(null);
   // Arrasto da EXTREMIDADE da linha dos equipamentos (chave/para-raios/aterramento).
-  type ChaveArr = "ch" | "pr" | "at" | "bal";
+  type ChaveArr = "ch" | "pr" | "at" | "bal" | "esf" | "num";
   const [arrasto, setArrasto] = useState<{ id: string; key: ChaveArr; dx: number; dy: number } | null>(null);
   /** Depois de arrastar, o navegador ainda dispara um "click" — ignora-o (não deve girar o balão). */
   const ignorarClique = useRef(false);
@@ -104,7 +104,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
     // Equipamento: a ponta da linha vai para o ponteiro. Balão: o centro acompanha o MOVIMENTO do ponteiro.
     const p0 = paraPapel(ev.clientX, ev.clientY);
     const alvo = (r: [number, number]): { dx: number; dy: number } =>
-      key === "bal" && ini && p0
+      (key === "bal" || key === "esf" || key === "num") && ini && p0
         ? { dx: ini.dx + (r[0] - p0[0]), dy: ini.dy + (r[1] - p0[1]) }
         : { dx: r[0] - ox, dy: r[1] - oy };
     const mover = (e: PointerEvent) => {
@@ -120,6 +120,8 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
       if (moveu && r) {
         const t = alvo(r);
         if (key === "bal") onEditarPonto?.(pid, { balaoOffset: t });
+        else if (key === "esf") onEditarPonto?.(pid, { esforcoOffset: t });
+        else if (key === "num") onEditarPonto?.(pid, { numeroOffset: t });
         else onEditarPonto?.(pid, { posEquip: { ...(atual ?? {}), [key]: t } });
         ignorarClique.current = true;
         setTimeout(() => { ignorarClique.current = false; }, 0);
@@ -201,8 +203,13 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
   // Layout da folha (mm) — o mesmo do DXF (domain/prancha.ts).
   const layout = useMemo(() => layoutFolha(folha, orientacao), [folha, orientacao]);
   const { W, H, moldura, desenho, painel, carimbo } = layout;
-  const paginasCalc = useMemo(() => paginarCalculo(projeto, esforcos, desenho), [projeto, esforcos, desenho]);
+  const layoutCalc = useMemo(() => layoutCalculo(), []);
+  const paginasCalc = useMemo(() => paginarCalculo(projeto, esforcos, layoutCalc.desenho), [projeto, esforcos, layoutCalc]);
   const temCalculo = Boolean(esforcos) && paginasCalc.some((pg) => pg.linhas.length > 0 || pg.diagramas.length > 0);
+  // Tamanho do papel mostrado agora: a folha de cálculo é sempre A4; a planta usa a folha escolhida.
+  const emCalculo = pagCalc !== null && temCalculo;
+  const VW = emCalculo ? layoutCalc.layout.W : W;
+  const VH = emCalculo ? layoutCalc.layout.H : H;
 
   // ── Zoom automático de encaixe ────────────────────────────────────────────
   // calcFitZoom retorna zoom que encaixa a folha no viewport com 8% de margem.
@@ -212,11 +219,11 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
     if (!vp || vp.clientWidth === 0 || vp.clientHeight === 0) return 1;
     const margin = 0.92;
     return Math.min(
-      (vp.clientWidth  * margin) / (W * MM_TO_PX),
-      (vp.clientHeight * margin) / (H * MM_TO_PX),
+      (vp.clientWidth  * margin) / (VW * MM_TO_PX),
+      (vp.clientHeight * margin) / (VH * MM_TO_PX),
       4,
     );
-  }, [W, H]);
+  }, [VW, VH]);
 
   // Encaixar ao abrir e ao trocar folha/orientação.
   // useLayoutEffect + useEffect: cobre timing de createPortal onde o ref
@@ -396,13 +403,13 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
       document.head.appendChild(el);
     }
     el.textContent = `@media print {
-      @page { size: ${W}mm ${H}mm; margin: 0; }
-      .prancha-svg { width: ${W}mm !important; height: ${H}mm !important; }
+      @page { size: ${VW}mm ${VH}mm; margin: 0; }
+      .prancha-svg { width: ${VW}mm !important; height: ${VH}mm !important; }
     }`;
     return () => {
       el?.remove();
     };
-  }, [W, H]);
+  }, [VW, VH]);
 
   // Escala gráfica (barra): passo redondo que cabe em ~70% do painel.
   const barraMaxMm = painel.w - 30;
@@ -556,6 +563,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
         <DadosPranchaModal
           inicial={projeto.meta.dadosPrancha}
           pontos={projeto.pontos}
+          destinoAuto={pontoReferencia({ ...projeto, meta: { ...projeto.meta, dadosPrancha: { ...projeto.meta.dadosPrancha, situacao: { ...projeto.meta.dadosPrancha?.situacao, pontoId: undefined } } } })?.wgs84}
           onSalvar={(d) => { onEditarDados?.(d); setDadosAberto(false); }}
           onEscolherNoMapa={onEscolherReferencia ? (d) => { onEditarDados?.(d); setDadosAberto(false); onEscolherReferencia(); } : undefined}
           onFechar={() => setDadosAberto(false)}
@@ -685,14 +693,13 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
           style={{
             left: '50%',
             top: '50%',
-            marginLeft: `${-(W * MM_TO_PX) / 2}px`,
-            marginTop: `${-(H * MM_TO_PX) / 2}px`,
+            marginLeft: `${-(VW * MM_TO_PX) / 2}px`,
+            marginTop: `${-(VH * MM_TO_PX) / 2}px`,
             transform: `scale(${zoomPrancha}) translate(${panPrancha.x}px, ${panPrancha.y}px)`,
           }}
         >
         {pagCalc !== null && temCalculo ? (
           <FolhaCalculo
-            layout={layout}
             projeto={projeto}
             esforcos={esforcos}
             rotulosEstrutura={rotulosEstrutura}
@@ -1146,29 +1153,47 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                 const az = e.azimuteEsforco;
                 const ar = (az * Math.PI) / 180;
                 const ux = Math.sin(ar), uy = -Math.cos(ar);
-                const comp = Math.min(9, 4.5 + e.esforcoDaN * 0.006);
-                const ini = 2.4, fim = ini + comp;
+                const comp = Math.min(6, 3.5 + e.esforcoDaN * 0.004);
+                const ini = 2.2, fim = ini + comp;
                 const x1 = px + ux * ini, y1 = py + uy * ini;
                 const x2 = px + ux * fim, y2 = py + uy * fim;
-                const hx = px + ux * (fim - 1.8), hy = py + uy * (fim - 1.8);
+                const hx = px + ux * (fim - 1.4), hy = py + uy * (fim - 1.4);
                 const cardeal = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(az / 45) % 8];
-                // Rótulo ALÉM da ponta da seta (longe dos equipamentos do poste), com contorno branco
-                // para continuar legível por cima do condutor.
+                const txt1 = `R=${Math.round(e.esforcoDaN)} daN`, txt2 = `az ${Math.round(az)}° (${cardeal})`;
+                // Texto padrão: ALÉM da ponta da seta; com contorno branco para ler por cima do condutor.
                 const vertical = Math.abs(uy) > 0.5;
-                const lx = x2 + ux * 1.6;
-                const ancora = vertical ? "middle" : ux > 0 ? "start" : "end";
-                const l1 = vertical ? (uy < 0 ? y2 - 4.6 : y2 + 3.4) : y2 - 0.2;
-                const l2 = l1 + 2;
+                const lx = x2 + ux * 1.4;
+                const ancoraPad = vertical ? "middle" : ux > 0 ? "start" : "end";
+                const l1Pad = vertical ? (uy < 0 ? y2 - 4.2 : y2 + 3.2) : y2 - 0.2;
+                const wTxt = txt1.length * 1.0;
+                const cxPad = lx + (ancoraPad === "start" ? wTxt / 2 : ancoraPad === "end" ? -wTxt / 2 : 0) - px;
+                const cyPad = l1Pad + 0.9 - py - 0.6;
+                const offE = arrasto && arrasto.id === p.id && arrasto.key === "esf" ? { dx: arrasto.dx, dy: arrasto.dy } : p.esforcoOffset;
+                const tx = offE ? px + offE.dx : lx;
+                const ancora = offE ? "middle" : ancoraPad;
+                const l1 = offE ? py + offE.dy - 0.3 : l1Pad;
+                const l2 = l1 + 1.9;
+                const dChamada = offE ? Math.hypot(px + offE.dx - x2, py + offE.dy - y2) : 0;
                 return (
                   <g key={`vet-${p.id}`} data-camada="MF_VETOR_R">
                     <line x1={x1} y1={y1} x2={hx} y2={hy} stroke="#1a4fd6" strokeWidth={0.4} />
-                    <polygon points={`${x2},${y2} ${hx - uy * 0.75},${hy + ux * 0.75} ${hx + uy * 0.75},${hy - ux * 0.75}`} fill="#1a4fd6" stroke="none" />
-                    <text x={lx} y={l1} fontSize={1.8} fontWeight="bold" fill="#1a4fd6" stroke="#fff" strokeWidth={0.7} paintOrder="stroke" textAnchor={ancora}>
-                      {`R=${Math.round(e.esforcoDaN)} daN`}
-                    </text>
-                    <text x={lx} y={l2} fontSize={1.6} fill="#1a4fd6" stroke="#fff" strokeWidth={0.6} paintOrder="stroke" textAnchor={ancora}>
-                      {`az ${Math.round(az)}° (${cardeal})`}
-                    </text>
+                    <polygon points={`${x2},${y2} ${hx - uy * 0.7},${hy + ux * 0.7} ${hx + uy * 0.7},${hy - ux * 0.7}`} fill="#1a4fd6" stroke="none" />
+                    {offE && dChamada > 6 && (
+                      <line x1={x2} y1={y2} x2={px + offE.dx - ((px + offE.dx - x2) / dChamada) * 3} y2={py + offE.dy - ((py + offE.dy - y2) / dChamada) * 3} stroke="#1a4fd6" strokeWidth={0.15} />
+                    )}
+                    <g
+                      style={{ cursor: "move" }}
+                      onPointerDown={(ev) => iniciarArrasto(ev, p.id, "esf", px, py, undefined, offE ?? { dx: cxPad, dy: cyPad })}
+                      onDoubleClick={() => onEditarPonto?.(p.id, { esforcoOffset: undefined })}
+                    >
+                      <title>Arraste para mover o texto do esforço · duplo clique: posição padrão</title>
+                      <text x={tx} y={l1} fontSize={1.7} fontWeight="bold" fill="#1a4fd6" stroke="#fff" strokeWidth={0.7} paintOrder="stroke" textAnchor={ancora}>
+                        {txt1}
+                      </text>
+                      <text x={tx} y={l2} fontSize={1.5} fill="#1a4fd6" stroke="#fff" strokeWidth={0.6} paintOrder="stroke" textAnchor={ancora}>
+                        {txt2}
+                      </text>
+                    </g>
                   </g>
                 );
               })}
@@ -1371,15 +1396,27 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                         if (sc > melhorS + 1e-9) { melhorS = sc; melhorA = a; }
                       }
                       const ar = (melhorA * Math.PI) / 180, ca = Math.cos(ar), sa = Math.sin(ar);
+                      const offN = arrasto && arrasto.id === p.id && arrasto.key === "num" ? { dx: arrasto.dx, dy: arrasto.dy } : p.numeroOffset;
+                      const larg = (p.numero!.trim().length || 1) * 1.6;
+                      const cxN = ca * 3.6 + (ca > 0.3 ? larg / 2 : ca < -0.3 ? -larg / 2 : 0), cyN = sa * 3.6;
+                      const longe = offN && Math.hypot(offN.dx, offN.dy) > 5;
                       return (
-                        <text
-                          data-camada="MF_NUMERO"
-                          x={x + ca * 3.6} y={y + sa * 3.6 + 0.9}
-                          fontSize={2.6} fontWeight="bold" fill="#000" fontFamily="Arial, sans-serif"
-                          textAnchor={ca > 0.3 ? "start" : ca < -0.3 ? "end" : "middle"}
+                        <g
+                          style={{ cursor: "move" }}
+                          onPointerDown={(ev) => iniciarArrasto(ev, p.id, "num", x, y, undefined, offN ?? { dx: cxN, dy: cyN })}
+                          onDoubleClick={() => onEditarPonto?.(p.id, { numeroOffset: undefined })}
                         >
-                          {p.numero!.trim()}
-                        </text>
+                          <title>Arraste para mover o número · duplo clique: posição padrão</title>
+                          {longe && <line x1={x + (offN!.dx / Math.hypot(offN!.dx, offN!.dy)) * 2.4} y1={y + (offN!.dy / Math.hypot(offN!.dx, offN!.dy)) * 2.4} x2={x + offN!.dx - (offN!.dx / Math.hypot(offN!.dx, offN!.dy)) * 1.4} y2={y + offN!.dy - (offN!.dy / Math.hypot(offN!.dx, offN!.dy)) * 1.4} stroke="#000" strokeWidth={0.15} />}
+                          <text
+                            data-camada="MF_NUMERO"
+                            x={offN ? x + offN.dx : x + ca * 3.6} y={(offN ? y + offN.dy : y + sa * 3.6) + 0.9}
+                            fontSize={2.6} fontWeight="bold" fill="#000" fontFamily="Arial, sans-serif"
+                            textAnchor={offN ? "middle" : ca > 0.3 ? "start" : ca < -0.3 ? "end" : "middle"}
+                          >
+                            {p.numero!.trim()}
+                          </text>
+                        </g>
                       );
                     })()}
 

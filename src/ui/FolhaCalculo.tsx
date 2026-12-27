@@ -3,7 +3,7 @@ import { ehTipoExistente } from "../domain/model";
 import { quebrarObservacao } from "../domain/observacao";
 import { ROTULO_CONDICAO } from "../domain/cabos";
 import { CAPACIDADE_PADRAO_DAN, type EsforcoPoste, type RedeEsforcos } from "../domain/esforco";
-import type { LayoutFolha, Regiao } from "../domain/prancha";
+import { layoutFolha, PAD, type LayoutFolha, type Regiao } from "../domain/prancha";
 import { CaixaLogo, Carimbo } from "./CarimboPrancha";
 
 /**
@@ -12,14 +12,25 @@ import { CaixaLogo, Carimbo } from "./CarimboPrancha";
  * vetoriais dos postes com estai. Pagina sozinha quando a tabela não cabe.
  */
 
-const COL_FRAC = [0.07, 0.1, 0.34, 0.06, 0.06, 0.07, 0.1, 0.07, 0.13]; // poste, estrutura, lanças, Rx, Ry, R, direção, cap., resultado+estai
-const ALT_TITULO = 14;
+const COL_FRAC = [0.06, 0.09, 0.37, 0.055, 0.055, 0.06, 0.1, 0.06, 0.15]; // poste, estrutura, lanças, Rx, Ry, R, direção, cap., resultado+estai
+const ALT_TITULO = 28; // título à esquerda + logotipo à direita (1ª folha)
+const ALT_COND = 36; // bloco "condições de projeto" + tração H
 const ALT_CAB = 8;
 const DIAG = 58; // lado de cada diagrama (mm)
 const AZUL = "#1a4fd6";
 
 export function cardeal(az: number): string {
   return ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(az / 45) % 8];
+}
+
+/**
+ * A folha de cálculo é sempre A4 paisagem (independe do tamanho da planta) e usa a largura toda:
+ * não tem a coluna direita da planta. Se a tabela não couber, continua em outras folhas A4.
+ */
+export function layoutCalculo(): { layout: LayoutFolha; desenho: Regiao } {
+  const layout = layoutFolha("A4", "paisagem");
+  const m = layout.moldura;
+  return { layout, desenho: { x: m.x + PAD, y: m.y + PAD, w: m.w - 2 * PAD, h: layout.carimbo.y - m.y - 2 * PAD } };
 }
 
 interface Item {
@@ -45,35 +56,39 @@ const precisaDiagrama = (it: Item) => it.e.precisaEstai || it.e.estais.length > 
 interface Pagina {
   linhas: { it: Item; y: number; h: number }[];
   diagramas: { it: Item; x: number; y: number }[];
+  /** Posição do bloco "condições de projeto" (só uma vez, depois da tabela). */
+  condicoes?: { y: number };
 }
 
-/** Distribui linhas e diagramas em páginas (altura útil = área de desenho). */
+/** Distribui linhas, condições e diagramas em páginas (altura útil = área de desenho). */
 export function paginarCalculo(projeto: Projeto, esforcos: RedeEsforcos | null, desenho: Regiao): Pagina[] {
   const itens = itensCalculo(projeto, esforcos);
   const paginas: Pagina[] = [{ linhas: [], diagramas: [] }];
   const limite = desenho.y + desenho.h;
+  const atual = () => paginas[paginas.length - 1];
+  const novaPagina = () => { paginas.push({ linhas: [], diagramas: [] }); return desenho.y + 8 + ALT_CAB; };
   let y = desenho.y + ALT_TITULO + ALT_CAB;
   for (const it of itens) {
     const h = altLinha(it);
-    if (y + h > limite) {
-      paginas.push({ linhas: [], diagramas: [] });
-      y = desenho.y + 8 + ALT_CAB;
-    }
-    paginas[paginas.length - 1].linhas.push({ it, y, h });
+    if (y + h > limite) y = novaPagina();
+    atual().linhas.push({ it, y, h });
     y += h;
+  }
+  if (itens.length) {
+    y += 5;
+    if (y + ALT_COND > limite) { novaPagina(); y = desenho.y + 8; }
+    atual().condicoes = { y };
+    y += ALT_COND + 4;
   }
   const diag = itens.filter(precisaDiagrama);
   if (diag.length) {
-    const cols = Math.max(1, Math.floor(desenho.w / (DIAG + 2)));
-    y += 6; // título da seção
+    const cols = Math.max(1, Math.floor((desenho.w + 2) / (DIAG + 2)));
     let col = 0;
     let yTopo = y + 6;
+    if (yTopo + DIAG > limite) { novaPagina(); yTopo = desenho.y + 14; }
     for (const it of diag) {
-      if (col === 0 && yTopo + DIAG > limite) {
-        paginas.push({ linhas: [], diagramas: [] });
-        yTopo = desenho.y + 14;
-      }
-      paginas[paginas.length - 1].diagramas.push({ it, x: desenho.x + col * (DIAG + 2), y: yTopo });
+      if (col === 0 && yTopo + DIAG > limite) { novaPagina(); yTopo = desenho.y + 14; }
+      atual().diagramas.push({ it, x: desenho.x + col * (DIAG + 2), y: yTopo });
       col++;
       if (col >= cols) { col = 0; yTopo += DIAG + 2; }
     }
@@ -143,9 +158,8 @@ function Diagrama({ it, x, y, rotulo }: { it: Item; x: number; y: number; rotulo
 // --------------------------------------------------------------------------
 
 export function FolhaCalculo({
-  layout, projeto, esforcos, rotulosEstrutura, escala, folhaTxt, paginas, pagina,
+  projeto, esforcos, rotulosEstrutura, escala, folhaTxt, paginas, pagina,
 }: {
-  layout: LayoutFolha;
   projeto: Projeto;
   esforcos: RedeEsforcos | null;
   rotulosEstrutura: Map<string, string>;
@@ -154,7 +168,8 @@ export function FolhaCalculo({
   paginas: Pagina[];
   pagina: number;
 }) {
-  const { W, H, moldura, desenho, painel, carimbo } = layout;
+  const { layout, desenho } = layoutCalculo();
+  const { W, H, moldura, carimbo } = layout;
   const pg = paginas[Math.min(pagina, paginas.length - 1)];
   const porId = new Map(projeto.pontos.map((p) => [p.id, p]));
   const rotulo = (id: string) => {
@@ -181,7 +196,6 @@ export function FolhaCalculo({
     <svg className="prancha-svg" viewBox={`0 0 ${W} ${H}`} width={`${W}mm`} height={`${H}mm`} xmlns="http://www.w3.org/2000/svg">
       <rect x={0} y={0} width={W} height={H} fill="#ffffff" />
       <rect data-camada="MF_MOLDURA" x={moldura.x} y={moldura.y} width={moldura.w} height={moldura.h} fill="none" stroke="#000" strokeWidth={0.5} />
-      <line data-camada="MF_MOLDURA" x1={painel.x} y1={moldura.y} x2={painel.x} y2={carimbo.y} stroke="#000" strokeWidth={0.3} />
       <line data-camada="MF_MOLDURA" x1={moldura.x} y1={carimbo.y} x2={moldura.x + moldura.w} y2={carimbo.y} stroke="#000" strokeWidth={0.5} />
 
       <g data-camada="MF_CALC">
@@ -253,31 +267,36 @@ export function FolhaCalculo({
         )}
       </g>
 
-      {/* Coluna direita: logotipo + condições de projeto */}
-      <CaixaLogo x={painel.x} y={painel.y} w={painel.w} logo={projeto.meta.dadosPrancha?.logo} />
-      <g data-camada="MF_LEGENDA">
-        <text x={painel.x + 3} y={painel.y + 36} fontSize={2.8} fontWeight="bold" fill="#000">CONDIÇÕES DE PROJETO</text>
-        {(() => {
-          let y = painel.y + 41;
-          const nos: JSX.Element[] = [];
-          notas.forEach((n, i) => {
-            for (const l of quebrarObservacao(n, 38, 6)) {
-              nos.push(<text key={`${i}-${y}`} x={painel.x + 3} y={y} fontSize={2} fill="#000">{l}</text>);
-              y += 3.2;
+      {/* Logotipo (1ª folha) */}
+      {pagina === 0 && <CaixaLogo x={moldura.x + moldura.w - 64} y={moldura.y} w={64} logo={projeto.meta.dadosPrancha?.logo} />}
+
+      {/* Condições de projeto + tração H dos cabos (uma vez, depois da tabela) */}
+      {pg.condicoes && (
+        <g data-camada="MF_CALC">
+          <rect x={desenho.x} y={pg.condicoes.y} width={desenho.w} height={ALT_COND} fill="none" stroke="#000" strokeWidth={0.25} />
+          <line x1={desenho.x + desenho.w * 0.68} y1={pg.condicoes.y} x2={desenho.x + desenho.w * 0.68} y2={pg.condicoes.y + ALT_COND} stroke="#000" strokeWidth={0.2} />
+          <text x={desenho.x + 2} y={pg.condicoes.y + 5} fontSize={2.6} fontWeight="bold" fill="#000">CONDIÇÕES DE PROJETO</text>
+          {(() => {
+            let y = pg.condicoes.y + 9.5;
+            const nos: JSX.Element[] = [];
+            for (const n of notas) {
+              for (const l of quebrarObservacao(n, 118, 3)) {
+                nos.push(<text key={`${n}-${y}`} x={desenho.x + 2} y={y} fontSize={2} fill="#000">{l}</text>);
+                y += 3.2;
+              }
+              y += 1;
             }
-            y += 1.6;
-          });
-          y += 3;
-          nos.push(<text key="ct" x={painel.x + 3} y={y} fontSize={2.8} fontWeight="bold" fill="#000">TRAÇÃO H DOS CABOS</text>);
-          y += 4.5;
-          for (const [c, h] of cabos) {
-            nos.push(<text key={`c-${c}`} x={painel.x + 3} y={y} fontSize={2.1} fill="#000">{c}</text>);
-            nos.push(<text key={`h-${c}`} x={painel.x + painel.w - 3} y={y} fontSize={2.1} textAnchor="end" fill="#000">{`${Math.round(h)} daN`}</text>);
-            y += 3.4;
-          }
-          return nos;
-        })()}
-      </g>
+            return nos;
+          })()}
+          <text x={desenho.x + desenho.w * 0.68 + 2} y={pg.condicoes.y + 5} fontSize={2.6} fontWeight="bold" fill="#000">TRAÇÃO H DOS CABOS</text>
+          {[...cabos].slice(0, 7).map(([c, h], i) => (
+            <g key={c}>
+              <text x={desenho.x + desenho.w * 0.68 + 2} y={pg.condicoes!.y + 10 + i * 3.6} fontSize={2.1} fill="#000">{c}</text>
+              <text x={desenho.x + desenho.w - 2} y={pg.condicoes!.y + 10 + i * 3.6} fontSize={2.1} textAnchor="end" fill="#000">{`${Math.round(h)} daN`}</text>
+            </g>
+          ))}
+        </g>
+      )}
 
       <Carimbo x={carimbo.x} y={carimbo.y} w={carimbo.w} h={carimbo.h} projeto={projeto} escala={escala} folhaTxt={folhaTxt} />
     </svg>

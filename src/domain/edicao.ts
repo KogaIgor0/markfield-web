@@ -42,7 +42,7 @@ export function editarDadosPrancha(projeto: Projeto, dados: DadosPrancha): Proje
     if (Object.keys(g).length) (limpo as Record<string, unknown>)[k] = g;
   }
   if (dados.logo) limpo.logo = dados.logo;
-  if (dados.situacao && (dados.situacao.ocultar || dados.situacao.pontoId || dados.situacao.raioM || dados.situacao.referencia)) limpo.situacao = dados.situacao;
+  if (dados.situacao && (dados.situacao.ocultar || dados.situacao.pontoId || dados.situacao.raioM || dados.situacao.referencia || dados.situacao.fundo)) limpo.situacao = dados.situacao;
   return tocar({ ...projeto, meta: { ...projeto.meta, dadosPrancha: Object.keys(limpo).length ? limpo : undefined } });
 }
 
@@ -59,6 +59,8 @@ export type PatchPonto = Partial<
     | "posEquip"
     | "trafoGiro"
     | "balaoOffset"
+    | "esforcoOffset"
+    | "numeroOffset"
     | "retirada"
     | "reinstalacao"
     | "capacidadeDaN"

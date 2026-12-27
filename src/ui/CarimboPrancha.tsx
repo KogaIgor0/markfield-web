@@ -1,6 +1,8 @@
 import { useRef, useState } from "react";
 import type { DadosPrancha, Ponto, Projeto } from "../domain/model";
 import { RAIOS_M, lerCoordenada } from "../domain/situacao";
+import { buscarRota, chaveRota } from "../geo/rota";
+import type { RotaSituacao } from "../domain/model";
 import { rotuloTipo } from "../domain/model";
 import { quebrarObservacao } from "../domain/observacao";
 
@@ -214,9 +216,11 @@ async function lerLogo(file: File): Promise<{ nome: string; dataUrl: string }> {
   return { nome: file.name, dataUrl: cv.toDataURL(png ? "image/png" : "image/jpeg", 0.88) };
 }
 
-export function DadosPranchaModal({ inicial, pontos, onSalvar, onEscolherNoMapa, onFechar }: {
+export function DadosPranchaModal({ inicial, pontos, destinoAuto, onSalvar, onEscolherNoMapa, onFechar }: {
   inicial?: DadosPrancha;
   pontos: Ponto[];
+  /** Coordenada do ponto do projeto automático (1º trafo novo), usada para a rota quando nenhum ponto é escolhido. */
+  destinoAuto?: { lat: number; lng: number };
   onSalvar: (d: DadosPrancha) => void;
   /** Salva o que está digitado e vai para o mapa escolher o ponto de referência (marco). */
   onEscolherNoMapa?: (d: DadosPrancha) => void;
@@ -234,6 +238,14 @@ export function DadosPranchaModal({ inicial, pontos, onSalvar, onEscolherNoMapa,
   const ref0 = inicial?.situacao?.referencia;
   const [refNome, setRefNome] = useState(ref0?.nome ?? "");
   const [refCoord, setRefCoord] = useState(ref0 ? `${ref0.lat.toFixed(6)}, ${ref0.lng.toFixed(6)}` : "");
+  const [rota, setRota] = useState<RotaSituacao | undefined>(inicial?.situacao?.rota);
+  const [rotaMsg, setRotaMsg] = useState("");
+  const [rotaBusy, setRotaBusy] = useState(false);
+  const destinoSel = (() => {
+    const id = dados.situacao?.pontoId;
+    const p = id ? pontos.find((q) => q.id === id) : undefined;
+    return p?.wgs84 ?? destinoAuto;
+  })();
   const coordOk = refCoord.trim() === "" || lerCoordenada(refCoord) !== null;
   /** Dados finais: junta o marco digitado (se a coordenada for válida). */
   const finais = (): DadosPrancha => {
@@ -241,6 +253,9 @@ export function DadosPranchaModal({ inicial, pontos, onSalvar, onEscolherNoMapa,
     const sit = { ...dados.situacao };
     if (c) sit.referencia = { ...c, nome: refNome.trim() || undefined };
     else delete sit.referencia;
+    // A rota só vale se o marco e a obra continuam os mesmos de quando foi calculada.
+    if (c && destinoSel && rota && rota.chave === chaveRota(c, destinoSel)) sit.rota = rota;
+    else delete sit.rota;
     return { ...dados, situacao: sit };
   };
   const arq = useRef<HTMLInputElement>(null);
@@ -318,6 +333,17 @@ export function DadosPranchaModal({ inicial, pontos, onSalvar, onEscolherNoMapa,
                 </select>
               </label>
               <label>
+                <span>Fundo da planta</span>
+                <select
+                  value={dados.situacao?.fundo ?? "hibrido"}
+                  onChange={(e) => setDados((d) => ({ ...d, situacao: { ...d.situacao, fundo: e.target.value as "satelite" | "hibrido" | "ruas" } }))}
+                >
+                  <option value="hibrido">Híbrido (satélite + ruas e nomes)</option>
+                  <option value="satelite">Satélite</option>
+                  <option value="ruas">Mapa de ruas</option>
+                </select>
+              </label>
+              <label>
                 <span>Raio da planta (usado só quando não há ponto de referência)</span>
                 <select
                   value={String(dados.situacao?.raioM ?? "")}
@@ -326,7 +352,7 @@ export function DadosPranchaModal({ inicial, pontos, onSalvar, onEscolherNoMapa,
                 >
                   <option value="">Automático (cobre a rede nova)</option>
                   {RAIOS_M.map((r) => (
-                    <option key={r} value={r}>{r} m</option>
+                    <option key={r} value={r}>{r >= 1000 ? `${r / 1000} km` : `${r} m`}</option>
                   ))}
                 </select>
               </label>
@@ -344,12 +370,38 @@ export function DadosPranchaModal({ inicial, pontos, onSalvar, onEscolherNoMapa,
                 <button className="dp-btn" onClick={() => onEscolherNoMapa(finais())}>Escolher o marco no mapa…</button>
               )}
               {refCoord.trim() !== "" && (
-                <button className="dp-btn" onClick={() => { setRefCoord(""); setRefNome(""); }}>Remover marco</button>
+                <button className="dp-btn" onClick={() => { setRefCoord(""); setRefNome(""); setRota(undefined); setRotaMsg(""); }}>Remover marco</button>
+              )}
+              {coordOk && refCoord.trim() !== "" && destinoSel && (
+                <button
+                  className="dp-btn"
+                  disabled={rotaBusy}
+                  onClick={async () => {
+                    const c = lerCoordenada(refCoord)!;
+                    setRotaBusy(true);
+                    setRotaMsg("Buscando a rota…");
+                    try {
+                      const r = await buscarRota(c, destinoSel);
+                      setRota(r);
+                      setRotaMsg(`Rota pelas ruas: ${r.distM >= 1000 ? (r.distM / 1000).toFixed(2).replace(".", ",") + " km" : Math.round(r.distM) + " m"}${r.duracaoS ? ` (~${Math.max(1, Math.round(r.duracaoS / 60))} min de carro)` : ""}. Clique em "Aplicar na prancha" para usar.`);
+                    } catch (e) {
+                      setRota(undefined);
+                      setRotaMsg((e as Error).message);
+                    } finally {
+                      setRotaBusy(false);
+                    }
+                  }}
+                >
+                  {rota && rota.chave === chaveRota(lerCoordenada(refCoord)!, destinoSel) ? "Recalcular rota pelas ruas" : "Traçar rota pelas ruas"}
+                </button>
               )}
               <small>
-                {coordOk
-                  ? "A planta mostra o trajeto do marco até a obra. Sem marco, ela fica centrada na obra."
-                  : "Coordenada inválida — use o formato: -22.433900, -46.812300"}
+                {rotaMsg ||
+                  (coordOk
+                    ? rota
+                      ? "Rota pelas ruas guardada. Se mudar o marco ou a obra, recalcule."
+                      : "A planta mostra o trajeto do marco até a obra (linha reta, ou pelas ruas se você traçar a rota)."
+                    : "Coordenada inválida — use o formato: -22.433900, -46.812300")}
               </small>
             </div>
           </fieldset>

@@ -278,6 +278,10 @@ export interface Ponto {
    * centro do balão em relação ao centro do poste. Ausente = usa `balaoPos`/`balaoDist` (cantos).
    */
   balaoOffset?: { dx: number; dy: number };
+  /** Centro do texto do esforço R (vetor) relativo ao poste, em mm da prancha. Ausente = automático. */
+  esforcoOffset?: { dx: number; dy: number };
+  /** Centro do número do poste relativo ao poste, em mm da prancha. Ausente = automático. */
+  numeroOffset?: { dx: number; dy: number };
   /** Lado do ramo do transformador/equipamentos na prancha: 0 = lado automático (perpendicular à rede), 1 = lado oposto. */
   trafoGiro?: number;
   /**
@@ -613,6 +617,18 @@ export interface AreaBdgd {
  * Dados que vão para o carimbo da prancha (todos opcionais; campo em branco
  * aparece em branco na folha). Aditivo: .mkf antigos continuam abrindo.
  */
+/** Rota pelas ruas (marco → obra) guardada no projeto — a prancha não depende de internet para desenhar. */
+export interface RotaSituacao {
+  /** Vértices [lat, lng], simplificados. */
+  pts: [number, number][];
+  /** Distância por via (m) e duração estimada (s). */
+  distM: number;
+  duracaoS?: number;
+  fonte: string;
+  /** "lat,lng;lat,lng" do marco e da obra no momento do cálculo — a rota só vale se coincidir. */
+  chave: string;
+}
+
 export interface DadosPrancha {
   cliente?: { nome?: string; documento?: string; endereco?: string; contato?: string };
   obra?: { descricao?: string; local?: string; municipio?: string; ordem?: string };
@@ -632,8 +648,12 @@ export interface DadosPrancha {
      * situação mostra o trajeto desse marco até o ponto do projeto.
      */
     referencia?: { lat: number; lng: number; nome?: string };
+    /** Rota pelas ruas do marco até a obra (opcional; sem ela, desenha linha reta). */
+    rota?: RotaSituacao;
     /** Raio da planta (m) quando NÃO há ponto de referência. Ausente = automático. */
     raioM?: number;
+    /** Fundo da planta: satélite, híbrido (satélite + ruas e nomes) ou mapa de ruas. Ausente = híbrido. */
+    fundo?: "satelite" | "hibrido" | "ruas";
   };
 }
 

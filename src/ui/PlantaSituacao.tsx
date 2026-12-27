@@ -53,11 +53,24 @@ export const PLANTA_LADO = 46; // mm (inset quadrado)
 export const PLANTA_H = 5 + PLANTA_LADO + 11;
 
 /** Tiles de satélite que cobrem o quadrado de ±R em volta de `ref`. Coordenadas em mm dentro do inset. */
-function tilesInset(ref: LatLng, raioM: number, lado: number) {
+type Fundo = "satelite" | "hibrido" | "ruas";
+const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services";
+const CAMADAS: Record<Fundo, { id: string; caminho: string }[]> = {
+  satelite: [{ id: "img", caminho: "World_Imagery" }],
+  // híbrido = satélite + ruas/rodovias + nomes de cidades, bairros e limites (como o mapa da tela)
+  hibrido: [
+    { id: "img", caminho: "World_Imagery" },
+    { id: "via", caminho: "Reference/World_Transportation" },
+    { id: "nom", caminho: "Reference/World_Boundaries_and_Places" },
+  ],
+  ruas: [{ id: "rua", caminho: "World_Street_Map" }],
+};
+
+function tilesInset(ref: LatLng, raioM: number, lado: number, fundo: Fundo = "hibrido") {
   const cosL = Math.cos((ref.lat * Math.PI) / 180);
   const mpp = (2 * raioM) / (lado * 6); // ~6 px por mm
   const zIdeal = Math.round(Math.log2((156543.03 * cosL) / mpp));
-  const z = Math.max(10, Math.min(ESRI_MAXZOOM, zIdeal));
+  const z = Math.max(8, Math.min(ESRI_MAXZOOM, zIdeal));
   const n = 2 ** z;
   const lng2x = (lng: number) => ((lng + 180) / 360) * n;
   const lat2y = (lat: number) => {
@@ -81,11 +94,13 @@ function tilesInset(ref: LatLng, raioM: number, lado: number) {
     for (let ty = y0; ty <= y1; ty++) {
       const [ax, ay] = mm({ lat: y2lat(ty), lng: x2lng(tx) });
       const [bx, by] = mm({ lat: y2lat(ty + 1), lng: x2lng(tx + 1) });
-      out.push({
-        key: `${z}-${tx}-${ty}`,
-        url: `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${ty}/${tx}`,
-        x: ax, y: ay, w: bx - ax + 0.3, h: by - ay + 0.3,
-      });
+      for (const c of CAMADAS[fundo]) {
+        out.push({
+          key: `${c.id}-${z}-${tx}-${ty}`,
+          url: `${ESRI}/${c.caminho}/MapServer/tile/${z}/${ty}/${tx}`,
+          x: ax, y: ay, w: bx - ax + 0.3, h: by - ay + 0.3,
+        });
+      }
     }
   }
   return out;
@@ -113,7 +128,8 @@ export function PlantaSituacao({
     const q = f(c);
     return [ix + lado / 2 + q.x * k, iy + lado / 2 - q.y * k];
   };
-  const tiles = useMemo(() => tilesInset(geo.centro, raioM, lado), [geo.centro, raioM, lado]);
+  const fundo: Fundo = projeto.meta.dadosPrancha?.situacao?.fundo ?? "hibrido";
+  const tiles = useMemo(() => tilesInset(geo.centro, raioM, lado, fundo), [geo.centro, raioM, lado, fundo]);
   const porId = useMemo(() => new Map(projeto.pontos.map((p) => [p.id, p])), [projeto]);
   const utm = useMemo(() => paraUtm(geo.destino), [geo.destino]);
   const passo = passoBarraM(raioM);
@@ -124,6 +140,7 @@ export function PlantaSituacao({
   const [dx, dy] = mm(geo.destino);
   const ref = geo.referencia;
   const [rx, ry] = ref ? mm(ref) : [0, 0];
+  const rotaPts: [number, number][] = (geo.rota?.pts ?? []).map(([la, ln]) => mm({ lat: la, lng: ln }));
 
   const linhas: { id: string; pts: [number, number][]; existente: boolean }[] = projeto.trechos.flatMap((t) => {
     const geoT: LatLng[] | undefined =
@@ -170,8 +187,20 @@ export function PlantaSituacao({
         {/* trajeto marco → ponto do projeto */}
         {ref && (
           <g>
-            <line x1={rx} y1={ry} x2={dx} y2={dy} stroke="#000" strokeWidth={1.3} />
-            <line x1={rx} y1={ry} x2={dx} y2={dy} stroke="#ffe600" strokeWidth={0.7} strokeDasharray="2.2 1.2" />
+            {geo.rota ? (
+              <g>
+                {/* rota pelas ruas: contorno preto + linha amarela; ligações marco→início e fim→obra tracejadas */}
+                <polyline points={rotaPts.map((q) => q.join(",")).join(" ")} fill="none" stroke="#000" strokeWidth={1.4} strokeLinejoin="round" />
+                <polyline points={rotaPts.map((q) => q.join(",")).join(" ")} fill="none" stroke="#ffe600" strokeWidth={0.8} strokeLinejoin="round" />
+                <line x1={rx} y1={ry} x2={rotaPts[0][0]} y2={rotaPts[0][1]} stroke="#ffe600" strokeWidth={0.4} strokeDasharray="1 1" />
+                <line x1={rotaPts[rotaPts.length - 1][0]} y1={rotaPts[rotaPts.length - 1][1]} x2={dx} y2={dy} stroke="#ffe600" strokeWidth={0.4} strokeDasharray="1 1" />
+              </g>
+            ) : (
+              <g>
+                <line x1={rx} y1={ry} x2={dx} y2={dy} stroke="#000" strokeWidth={1.3} />
+                <line x1={rx} y1={ry} x2={dx} y2={dy} stroke="#ffe600" strokeWidth={0.7} strokeDasharray="2.2 1.2" />
+              </g>
+            )}
             {/* marco: losango azul */}
             <polygon points={`${rx},${ry - 2.2} ${rx + 1.8},${ry} ${rx},${ry + 2.2} ${rx - 1.8},${ry}`} fill="#1a4fd6" stroke="#fff" strokeWidth={0.3} />
             <text x={rx + (rotRefAncora === "start" ? 2.8 : -2.8)} y={ry + 0.7} fontSize={1.9} fontWeight="bold" textAnchor={rotRefAncora} fill="#fff" stroke="#000" strokeWidth={0.5} paintOrder="stroke">
@@ -193,13 +222,19 @@ export function PlantaSituacao({
       </g>
       <rect x={ix} y={iy} width={lado} height={lado} fill="none" stroke="#000" strokeWidth={0.3} />
       {ref && geo.distM !== undefined && geo.azimute !== undefined ? (
-        <text x={ix} y={iy + lado + 3.4} fontSize={1.9} fontWeight="bold" fill="#000">
-          {`${nomeRef} → obra: ${fmtDist(geo.distM)} em linha reta · az ${Math.round(geo.azimute)}° (${cardeal(geo.azimute)})`}
-        </text>
+        <g>
+          <text x={ix} y={iy + lado + 3.4} fontSize={1.9} fontWeight="bold" fill="#000">
+            {geo.rota
+              ? `${nomeRef} → obra: ${fmtDist(geo.rota.distM)} por via${geo.rota.duracaoS ? ` (~${Math.max(1, Math.round(geo.rota.duracaoS / 60))} min)` : ""}`
+              : `${nomeRef} → obra: ${fmtDist(geo.distM)} em linha reta · az ${Math.round(geo.azimute)}° (${cardeal(geo.azimute)})`}
+          </text>
+        </g>
       ) : (
-        <text x={ix} y={iy + lado + 3.4} fontSize={1.8} fill="#555">{`Raio ${raioM} m · centrada na obra`}</text>
+        <text x={ix} y={iy + lado + 3.4} fontSize={1.8} fill="#555">{`Raio ${raioM >= 1000 ? raioM / 1000 + " km" : raioM + " m"} · centrada na obra`}</text>
       )}
-      <text x={ix} y={iy + lado + 6.6} fontSize={1.5} fill="#666">sem escala · imagem Esri World Imagery</text>
+      <text x={ix} y={iy + lado + 6.6} fontSize={1.5} fill="#666">
+        {`sem escala · ${fundo === "ruas" ? "mapa de ruas Esri" : fundo === "satelite" ? "imagem Esri World Imagery" : "imagem Esri + referências"}${geo.rota ? " · rota © OpenStreetMap" : ""}`}
+      </text>
 
       {/* QR de localização da OBRA + dados do ponto */}
       <text x={qx} y={iy + 1.4} fontSize={1.5} fontWeight="bold" fill="#000">LOCALIZAÇÃO DA OBRA</text>
