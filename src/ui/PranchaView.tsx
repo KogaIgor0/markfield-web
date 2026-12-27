@@ -30,7 +30,7 @@ import {
 } from "../domain/prancha";
 import type { AreaBdgd } from "../domain/model";
 import { svgParaDxf } from "../io/svgParaDxf";
-import { ESTILOS_LINHA_PRANCHA, infoEstiloLinha, marcasAoLongo } from "../domain/linhas";
+import { ESTILOS_LINHA_PRANCHA, infoEstiloLinha, marcasXAoLongo, posicaoTextoLinha, rotuloCerca } from "../domain/linhas";
 import { buscarDossel } from "../map/dossel";
 import { buscarOverture, type FeicoesOverture, type Par, type PoligonoOv } from "../map/overtureTiles";
 import { L_TRACO, SIMBOLOS, simboloDoTipo, type NomeSimbolo } from "../domain/simbologia";
@@ -457,7 +457,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
   const linhasMm = useMemo(() => {
     if (!mostrarLinhas) return [];
     const m = 15;
-    const saida: { id: string; estilo: (typeof ESTILOS_LINHA_PRANCHA)[number]; pts: [number, number][] }[] = [];
+    const saida: { id: string; estilo: (typeof ESTILOS_LINHA_PRANCHA)[number]; pts: [number, number][]; rotulo: string }[] = [];
     for (const l of projeto.linhasLivres) {
       const est = l.estilo ?? "continua";
       if (!ESTILOS_LINHA_PRANCHA.includes(est)) continue;
@@ -465,7 +465,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
       const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
       if (Math.max(...xs) < desenho.x - m || Math.min(...xs) > desenho.x + desenho.w + m) continue;
       if (Math.max(...ys) < desenho.y - m || Math.min(...ys) > desenho.y + desenho.h + m) continue;
-      saida.push({ id: l.id, estilo: est, pts });
+      saida.push({ id: l.id, estilo: est, pts, rotulo: est === "cerca" ? rotuloCerca(l.cerca) : "" });
     }
     return saida;
   }, [mostrarLinhas, projeto.linhasLivres, toSvg, desenho]);
@@ -893,7 +893,15 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
               const d = `M${l.pts.map((p) => `${p[0].toFixed(2)} ${p[1].toFixed(2)}`).join(" L")}`;
               return (
                 <g key={`ln-${l.id}`} data-camada={info.camadaDxf}>
-                  <SimboloLinhaLivre estilo={l.estilo} d={d} marcas={l.estilo === "cerca" ? marcasAoLongo(l.pts) : ""} />
+                  <SimboloLinhaLivre estilo={l.estilo} d={d} marcas={l.estilo === "cerca" ? marcasXAoLongo(l.pts) : ""} />
+                  {l.rotulo && (() => {
+                    const t = posicaoTextoLinha(l.pts);
+                    return t ? (
+                      <text x={t.x} y={t.y} fontSize={2.2} fill="#000" textAnchor="middle" transform={`rotate(${t.ang.toFixed(2)} ${t.x.toFixed(2)} ${t.y.toFixed(2)})`}>
+                        {l.rotulo}
+                      </text>
+                    ) : null;
+                  })()}
                 </g>
               );
             })}
@@ -1782,7 +1790,7 @@ function PainelDireito({
         {linhasLegenda.map((est, i) => (
           <SimbLinha key={est} dy={79 + i * 5} label={infoEstiloLinha(est).nome}>
             <g transform="translate(-0.5, 0) scale(1)">
-              <SimboloLinhaLivre estilo={est} d="M0 -0.8 L3 -0.8" marcas={est === "cerca" ? "M1.5 0.1 L1.5 -1.7" : ""} />
+              <SimboloLinhaLivre estilo={est} d="M0 -0.8 L3 -0.8" marcas={est === "cerca" ? "M0.2 -0.2 L1.4 -1.4 M1.4 -0.2 L0.2 -1.4 M1.6 -0.2 L2.8 -1.4 M2.8 -0.2 L1.6 -1.4" : ""} />
             </g>
           </SimbLinha>
         ))}

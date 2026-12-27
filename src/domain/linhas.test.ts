@@ -47,3 +47,20 @@ describe("linhas livres", () => {
     expect(marcasAoLongo([[0, 0]])).toBe("");
   });
 });
+
+import { rotuloCerca, marcasXAoLongo, posicaoTextoLinha } from "./linhas";
+describe("cerca: texto e marcas ×", () => {
+  it("monta o rótulo DIVISA 5FF", () => {
+    expect(rotuloCerca({ finalidade: "divisa", arame: "farpado", fios: 5 })).toBe("DIVISA 5FF");
+    expect(rotuloCerca({ finalidade: "CERCA", arame: "liso", fios: 4 })).toBe("CERCA 4FL");
+    expect(rotuloCerca({ finalidade: "CERCA", arame: "tela" })).toBe("CERCA TELA");
+    expect(rotuloCerca({ texto: "divisa 6ff", finalidade: "X" })).toBe("DIVISA 6FF");
+    expect(rotuloCerca(undefined)).toBe("");
+  });
+  it("gera 2 diagonais por marca e texto legível (nunca de cabeça para baixo)", () => {
+    const d = marcasXAoLongo([[0, 0], [35, 0]], 3.5);
+    expect((d.match(/M/g) ?? []).length).toBe(20); // 10 marcas × 2
+    const t = posicaoTextoLinha([[0, 0], [-30, -5]])!;
+    expect(Math.abs(t.ang)).toBeLessThanOrEqual(90);
+  });
+});

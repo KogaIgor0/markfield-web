@@ -505,12 +505,25 @@ export interface Trecho {
 }
 
 /** Uma linha livre desenhada (traçado auxiliar, não necessariamente rede). */
+/** Dados da cerca (estilo "cerca"): finalidade e arame — viram o texto ao longo da linha na prancha. Só do web; o app preserva. */
+export interface DadosCerca {
+  /** Finalidade: "DIVISA", "CERCA"… (texto livre, vai em maiúsculas). */
+  finalidade?: string;
+  arame?: "farpado" | "liso" | "ovalado" | "tela";
+  /** Nº de fios (ex.: 5). */
+  fios?: number;
+  /** Texto exato na prancha — substitui o montado (ex.: "DIVISA 5FF"). */
+  texto?: string;
+}
+
 export interface LinhaLivre {
   id: string;
   caminho: LatLng[];
   estilo?: EstiloLinha;
   observacao?: string;
   origem: Origem;
+  /** Dados da cerca (só quando `estilo === "cerca"`). */
+  cerca?: DadosCerca;
 }
 
 /**

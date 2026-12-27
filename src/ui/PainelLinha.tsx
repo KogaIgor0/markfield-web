@@ -1,16 +1,27 @@
-import type { LinhaLivre, EstiloLinha } from "../domain/model";
-import { ESTILOS_LINHA, comprimentoLinhaM } from "../domain/linhas";
+import type { LinhaLivre, EstiloLinha, DadosCerca } from "../domain/model";
+import { ESTILOS_LINHA, comprimentoLinhaM, rotuloCerca } from "../domain/linhas";
 
 /** Painel da linha livre selecionada (cerca, caminho, córrego…): estilo, observação, comprimento. */
 interface Props {
   linha: LinhaLivre;
-  onEditar: (patch: { estilo?: EstiloLinha; observacao?: string }) => void;
+  onEditar: (patch: { estilo?: EstiloLinha; observacao?: string; cerca?: DadosCerca }) => void;
   onExcluir: () => void;
   onFechar: () => void;
 }
 
 export function PainelLinha({ linha, onEditar, onExcluir, onFechar }: Props) {
   const comp = comprimentoLinhaM(linha.caminho);
+  const c: DadosCerca = linha.cerca ?? {};
+  const gravarCerca = (p: Partial<DadosCerca>) => {
+    const novo: DadosCerca = { ...c, ...p };
+    for (const k of Object.keys(novo) as (keyof DadosCerca)[]) {
+      if (novo[k] === undefined || novo[k] === "" || (typeof novo[k] === "number" && Number.isNaN(novo[k]))) delete novo[k];
+    }
+    onEditar({ cerca: Object.keys(novo).length ? novo : undefined });
+  };
+  const enterBlur = (ev: React.KeyboardEvent) => {
+    if (ev.key === "Enter") (ev.target as HTMLElement).blur();
+  };
   return (
     <aside className="painel">
       <div className="painel-topo">
@@ -34,6 +45,61 @@ export function PainelLinha({ linha, onEditar, onExcluir, onFechar }: Props) {
           ))}
         </select>
       </label>
+
+      {linha.estilo === "cerca" && (
+        <div className="painel-padrao">
+          <div className="painel-sub">Cerca — texto na prancha</div>
+          <label className="campo">
+            <span>Finalidade</span>
+            <select value={c.finalidade ?? ""} onChange={(e) => gravarCerca({ finalidade: e.target.value || undefined })}>
+              <option value="">—</option>
+              <option value="DIVISA">DIVISA</option>
+              <option value="CERCA">CERCA</option>
+              <option value="CERCA INTERNA">CERCA INTERNA</option>
+              <option value="CURRAL">CURRAL</option>
+            </select>
+          </label>
+          <div className="coord-linha">
+            <label className="campo campo-mini">
+              <span>Arame</span>
+              <select value={c.arame ?? ""} onChange={(e) => gravarCerca({ arame: (e.target.value || undefined) as DadosCerca["arame"] })}>
+                <option value="">—</option>
+                <option value="farpado">Farpado</option>
+                <option value="liso">Liso</option>
+                <option value="ovalado">Ovalado</option>
+                <option value="tela">Tela</option>
+              </select>
+            </label>
+            <label className="campo campo-mini">
+              <span>Nº de fios</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                defaultValue={c.fios ?? ""}
+                disabled={c.arame === "tela"}
+                onBlur={(e) => {
+                  const n = Number(e.target.value.trim());
+                  gravarCerca({ fios: Number.isFinite(n) && n > 0 ? n : undefined });
+                }}
+                onKeyDown={enterBlur}
+              />
+            </label>
+          </div>
+          <label className="campo">
+            <span>Texto exato (opcional)</span>
+            <input
+              type="text"
+              placeholder="ex.: DIVISA 5FF"
+              defaultValue={c.texto ?? ""}
+              onBlur={(e) => gravarCerca({ texto: e.target.value.trim() || undefined })}
+              onKeyDown={enterBlur}
+            />
+          </label>
+          <div className="estr-desc" data-testid="cerca-rotulo">
+            Na prancha: <strong>{rotuloCerca(c) || "(sem texto)"}</strong>
+          </div>
+        </div>
+      )}
 
       <label className="campo">
         <span>Observação</span>

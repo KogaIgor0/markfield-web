@@ -1,4 +1,4 @@
-import type { EstiloLinha, LatLng, LinhaLivre, Projeto } from "./model";
+import type { DadosCerca, EstiloLinha, LatLng, LinhaLivre, Projeto } from "./model";
 import { novoId } from "./ids";
 import { distanciaM } from "./vaos";
 
@@ -70,6 +70,7 @@ export interface PatchLinha {
   estilo?: EstiloLinha;
   observacao?: string;
   caminho?: LatLng[];
+  cerca?: DadosCerca;
 }
 
 export function editarLinhaLivre(projeto: Projeto, id: string, patch: PatchLinha): Projeto {
@@ -105,6 +106,66 @@ export function marcasAoLongo(pts: [number, number][], passo = 6, meia = 0.9): s
     falta = d - len;
   }
   return partes.join(" ");
+}
+
+/** Texto da cerca na prancha, ex.: "DIVISA 5FF" (5 fios, F+arame: F farpado, L liso, O ovalado) ou "CERCA TELA". */
+export function rotuloCerca(c: DadosCerca | undefined): string {
+  if (!c) return "";
+  const manual = c.texto?.trim();
+  if (manual) return manual.toUpperCase();
+  const fin = c.finalidade?.trim().toUpperCase() ?? "";
+  let arame = "";
+  if (c.arame === "tela") arame = "TELA";
+  else if (c.arame) {
+    const letra = c.arame === "farpado" ? "F" : c.arame === "liso" ? "L" : "O";
+    arame = `${c.fios && c.fios > 0 ? Math.round(c.fios) : ""}F${letra}`;
+  } else if (c.fios && c.fios > 0) arame = `${Math.round(c.fios)}F`;
+  return [fin, arame].filter(Boolean).join(" ");
+}
+
+/** Marcas "×" centradas na linha, a intervalos regulares (símbolo da cerca no CAD do projetista). */
+export function marcasXAoLongo(pts: [number, number][], passo = 3.5, meia = 0.65): string {
+  const partes: string[] = [];
+  const k = Math.SQRT1_2;
+  let falta = passo / 2;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const [x0, y0] = pts[i];
+    const [x1, y1] = pts[i + 1];
+    const len = Math.hypot(x1 - x0, y1 - y0);
+    if (len < 1e-6) continue;
+    const ux = (x1 - x0) / len, uy = (y1 - y0) / len;
+    let d = falta;
+    while (d <= len) {
+      const cx = x0 + ux * d, cy = y0 + uy * d;
+      // duas diagonais a ±45° em relação à linha
+      const ax = (ux - uy) * k, ay = (uy + ux) * k;
+      const bx = (ux + uy) * k, by = (uy - ux) * k;
+      partes.push(
+        `M${(cx - ax * meia).toFixed(2)} ${(cy - ay * meia).toFixed(2)} L${(cx + ax * meia).toFixed(2)} ${(cy + ay * meia).toFixed(2)}`,
+        `M${(cx - bx * meia).toFixed(2)} ${(cy - by * meia).toFixed(2)} L${(cx + bx * meia).toFixed(2)} ${(cy + by * meia).toFixed(2)}`,
+      );
+      d += passo;
+    }
+    falta = d - len;
+  }
+  return partes.join(" ");
+}
+
+/** Posição e ângulo (graus, legível — nunca de cabeça para baixo) para um texto ao longo da linha: meio do trecho mais longo. */
+export function posicaoTextoLinha(pts: [number, number][], afastamento = 1.7): { x: number; y: number; ang: number } | null {
+  let melhor = -1, len = 0;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const l = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+    if (l > len) { len = l; melhor = i; }
+  }
+  if (melhor < 0 || len < 1e-6) return null;
+  const [x0, y0] = pts[melhor], [x1, y1] = pts[melhor + 1];
+  let ang = (Math.atan2(y1 - y0, x1 - x0) * 180) / Math.PI;
+  if (ang > 90) ang -= 180;
+  if (ang <= -90) ang += 180;
+  const r = (ang * Math.PI) / 180;
+  // normal "para cima" no papel (y cresce para baixo): (sin, -cos)
+  return { x: (x0 + x1) / 2 + Math.sin(r) * afastamento, y: (y0 + y1) / 2 - Math.cos(r) * afastamento, ang };
 }
 
 /** Estilos de linha livre que a prancha desenha (a "rede" solta do app não — vira trecho). */
