@@ -10,6 +10,7 @@ import { geometriaPlanta, pontoReferencia, situacaoAtiva } from "../domain/situa
 import { quebrarObservacao } from "../domain/observacao";
 import { posicaoTextoPonto } from "../domain/posicaoTexto";
 import { trechoEhExistente } from "../domain/trechos";
+import { angulosDaRede } from "../domain/angulos";
 import type { PatchPonto } from "../domain/edicao";
 import type { RedeEsforcos } from "../domain/esforco";
 import type { ResumoMateriais } from "../domain/materiais";
@@ -275,6 +276,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
   const cabe = proj.cabe;
 
   const porId = useMemo(() => new Map(projeto.pontos.map((p) => [p.id, p])), [projeto]);
+  const angulosRede = useMemo(() => angulosDaRede(projeto), [projeto]);
 
   // Planta de situação + QR (ponto de referência escolhido em "Dados da prancha").
   const refSit = useMemo(() => (situacaoAtiva(projeto) ? pontoReferencia(projeto) : undefined), [projeto]);
@@ -1137,6 +1139,52 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                         </g>
                       );
                     })}
+                  </g>
+                );
+              })}
+
+            {/* Ângulos da rede: deflexão (poste novo que muda de direção; saída da ponta da rede existente)
+                e derivação (ramal novo × rede existente). Arco + valor em graus. */}
+            {bbox &&
+              angulosRede.map((an) => {
+                const p = porId.get(an.pontoId);
+                const va = porId.get(an.a);
+                const vb = porId.get(an.b);
+                if (!p || !va || !vb) return null;
+                const [px, py] = toSvg(p.wgs84);
+                const un = (q: { wgs84: typeof p.wgs84 }, inv = false): [number, number] => {
+                  const [qx, qy] = toSvg(q.wgs84);
+                  const dx = qx - px, dy = qy - py;
+                  const L = Math.hypot(dx, dy) || 1;
+                  return inv ? [-dx / L, -dy / L] : [dx / L, dy / L];
+                };
+                // deflexão: raio 1 = continuação da chegada (oposto ao vizinho a); derivação: raio 1 = vizinho existente
+                const u1 = un(va, an.tipo === "deflexao");
+                const u2 = un(vb);
+                const a1 = Math.atan2(u1[1], u1[0]);
+                let d = Math.atan2(u2[1], u2[0]) - a1;
+                while (d > Math.PI) d -= 2 * Math.PI;
+                while (d <= -Math.PI) d += 2 * Math.PI;
+                const R0 = 5;
+                const n = Math.max(4, Math.ceil(Math.abs(d) / (Math.PI / 18)));
+                const pts: string[] = [];
+                for (let i = 0; i <= n; i++) {
+                  const a = a1 + (d * i) / n;
+                  pts.push(`${(px + R0 * Math.cos(a)).toFixed(3)},${(py + R0 * Math.sin(a)).toFixed(3)}`);
+                }
+                const am = a1 + d / 2;
+                const tx = px + (R0 + 3.2) * Math.cos(am);
+                const ty = py + (R0 + 3.2) * Math.sin(am) + 0.6;
+                const cor = "#0b7a3b";
+                return (
+                  <g key={`ang-${an.pontoId}-${an.b}`} data-camada="MF_ANGULOS">
+                    {an.tipo === "deflexao" && (
+                      <line x1={px} y1={py} x2={px + u1[0] * (R0 + 2.5)} y2={py + u1[1] * (R0 + 2.5)} stroke={cor} strokeWidth={0.2} strokeDasharray="1 0.8" />
+                    )}
+                    <polyline points={pts.join(" ")} fill="none" stroke={cor} strokeWidth={0.3} />
+                    <text x={tx} y={ty} fontSize={1.8} fontWeight="bold" fill={cor} stroke="#fff" strokeWidth={0.7} paintOrder="stroke" textAnchor="middle">
+                      {`${Math.round(an.graus)}°`}
+                    </text>
                   </g>
                 );
               })}
