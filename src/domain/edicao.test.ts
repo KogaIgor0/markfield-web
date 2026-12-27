@@ -183,3 +183,34 @@ describe("rede existente fora dos cálculos de projeto", () => {
     expect(dividirVaos(pr).projeto.pontos).toHaveLength(3);
   });
 });
+
+import { mudarSituacaoTrecho, editarPonto as _editarPonto } from "./edicao";
+describe("mudarSituacaoTrecho / existente <-> proposto", () => {
+  const base = () => ({
+    meta: { tipoRede: "compacta" },
+    pontos: [
+      { id: "a", tipo: "posteCircularExistente", wgs84: { lat: 0, lng: 0 }, origem: "web" },
+      { id: "b", tipo: "postePropostoo", numero: "3", wgs84: { lat: 0, lng: 0.001 }, origem: "web" },
+    ],
+    trechos: [{ id: "t", dePontoId: "a", aPontoId: "b", classe: "primaria", situacao: "existente", tipoRede: "nua", tipoCabo: "CA 4", origem: "web" }],
+  }) as never;
+  it("existente -> proposta: limpa tecnologia do trecho e cabo que não vale no projeto", () => {
+    const p = mudarSituacaoTrecho(base(), "t", "proposta");
+    const t = (p as { trechos: { situacao: string; tipoRede?: string; tipoCabo?: string }[] }).trechos[0];
+    expect(t.situacao).toBe("proposta");
+    expect(t.tipoRede).toBeUndefined();
+    expect(t.tipoCabo).toBeUndefined();
+  });
+  it("proposta -> existente e volta", () => {
+    const p1 = mudarSituacaoTrecho(base(), "t", "proposta");
+    const p2 = mudarSituacaoTrecho(p1, "t", "existente");
+    const t = (p2 as { trechos: { situacao: string; tipoRede?: string }[] }).trechos[0];
+    expect(t.situacao).toBe("existente");
+    expect(t.tipoRede).toBe("compacta");
+  });
+  it("ponto existente -> proposto ganha número", () => {
+    const p = _editarPonto(base(), "a", { tipo: "postePropostoo" });
+    const a = (p as { pontos: { id: string; numero?: string }[] }).pontos.find((x) => x.id === "a")!;
+    expect(a.numero).toBe("4");
+  });
+});

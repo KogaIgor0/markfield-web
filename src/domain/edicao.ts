@@ -1,6 +1,7 @@
 import { novoId } from "./ids";
 import type { DadosPrancha, LatLng, Ponto, Projeto, TipoPonto, Trecho } from "./model";
 import { ehTipoExistente, ehTipoNumerado } from "./model";
+import { CABOS, CABOS_NUS, CABOS_NUS_PROJETO } from "./cabos";
 
 /**
  * Motor de edição — Fase 2.
@@ -77,7 +78,15 @@ export type PatchPonto = Partial<
 
 /** Edita atributos de um ponto (tipo, número, observação). */
 export function editarPonto(projeto: Projeto, id: string, patch: PatchPonto): Projeto {
-  const pontos = projeto.pontos.map((p) => (p.id === id ? { ...p, ...patch } : p));
+  const pontos = projeto.pontos.map((p) => {
+    if (p.id !== id) return p;
+    const novo = { ...p, ...patch };
+    // Existente -> proposto: o ponto passa a ser numerado; se estava sem número, ganha o próximo.
+    if (patch.tipo && patch.tipo !== p.tipo && ehTipoNumerado(patch.tipo) && !String(novo.numero ?? "").trim()) {
+      novo.numero = proximoNumero(projeto);
+    }
+    return novo;
+  });
   return tocar({ ...projeto, pontos });
 }
 
@@ -184,6 +193,29 @@ export function removerTrecho(projeto: Projeto, id: string): Projeto {
 export type PatchTrecho = Partial<
   Pick<Trecho, "classe" | "observacao" | "tipoCabo" | "tracaoReduzida" | "fases" | "tipoRede">
 >;
+
+/**
+ * Troca o trecho entre rede PROPOSTA (projetada) e EXISTENTE (só representada).
+ * Ajusta o que muda de sentido: na existente, o condutor vem da lista completa (inclui CA)
+ * e a tecnologia é do próprio trecho; na proposta vale o tipo de rede do projeto e só os
+ * condutores de projeto. O condutor é mantido quando continua válido; senão é limpo.
+ */
+export function mudarSituacaoTrecho(projeto: Projeto, id: string, situacao: "proposta" | "existente"): Projeto {
+  const tecProjeto = projeto.meta.tipoRede ?? "compacta";
+  const trechos = projeto.trechos.map((t) => {
+    if (t.id !== id || t.situacao === situacao) return t;
+    if (situacao === "existente") {
+      const tec = t.tipoRede ?? tecProjeto;
+      const lista = tec === "nua" ? CABOS_NUS : CABOS;
+      const cabo = lista.some((c) => c.codigo === t.tipoCabo) ? t.tipoCabo : undefined;
+      return { ...t, situacao, tipoRede: tec, tipoCabo: cabo, tracaoReduzida: undefined };
+    }
+    const lista = tecProjeto === "nua" ? CABOS_NUS_PROJETO : CABOS;
+    const cabo = lista.some((c) => c.codigo === t.tipoCabo) ? t.tipoCabo : undefined;
+    return { ...t, situacao, tipoRede: undefined, tipoCabo: cabo };
+  });
+  return tocar({ ...projeto, trechos });
+}
 
 /** Edita atributos de um trecho (classe elétrica, observação). */
 export function editarTrecho(projeto: Projeto, id: string, patch: PatchTrecho): Projeto {

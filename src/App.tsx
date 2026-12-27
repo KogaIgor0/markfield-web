@@ -23,6 +23,7 @@ import {
   editarPonto,
   editarDadosPrancha,
   editarTrecho,
+  mudarSituacaoTrecho,
   moverPonto,
   removerPonto,
   removerTrecho,
@@ -1894,6 +1895,9 @@ export function App() {
             }
             onAjustarVao={ajustarVaoSel}
             onRedividirVao={redividirVaoSel}
+            onMudarSituacao={(situacao) =>
+              atualizar(mudarSituacaoTrecho(projeto, selecionadoTrecho.id, situacao))
+            }
             onEditar={(patch: PatchTrecho) =>
               atualizar(editarTrecho(projeto, selecionadoTrecho.id, patch))
             }

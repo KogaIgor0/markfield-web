@@ -36,6 +36,8 @@ interface Props {
   /** Redivide SÓ este vão para sub-vãos ≤ alvo (m). */
   onRedividirVao?: (alvoM: number) => void;
   onEditar: (patch: PatchTrecho) => void;
+  /** Troca o trecho entre rede proposta e existente. */
+  onMudarSituacao?: (situacao: "proposta" | "existente") => void;
   onExcluir: () => void;
   onFechar: () => void;
 }
@@ -49,11 +51,35 @@ export function PainelTrecho({
   onAjustarVao,
   onRedividirVao,
   onEditar,
+  onMudarSituacao,
   onExcluir,
   onFechar,
 }: Props) {
   const longo = comprimentoM != null && comprimentoM > VAO_MAXIMO_M;
   const [alvo, setAlvo] = useState<number>(vaoInfo ? Math.round(vaoInfo.subVaoM) : VAO_MAXIMO_M);
+
+
+  const seletorSituacao = onMudarSituacao ? (
+    <div className="campo">
+      <span>Situação da rede</span>
+      <div className="toggle-grupo">
+        <button
+          className={`toggle-btn${trecho.situacao !== "existente" ? " ativo" : ""}`}
+          onClick={() => onMudarSituacao("proposta")}
+          title="Rede a projetar (entra nos cálculos, materiais e na legenda de rede proposta)"
+        >
+          Proposta
+        </button>
+        <button
+          className={`toggle-btn${trecho.situacao === "existente" ? " ativo" : ""}`}
+          onClick={() => onMudarSituacao("existente")}
+          title="Rede que já existe no campo (só representada na prancha)"
+        >
+          Existente
+        </button>
+      </div>
+    </div>
+  ) : null;
 
   // Rede EXISTENTE: só representa o que há no campo — escolhe tecnologia e condutor.
   if (trecho.situacao === "existente") {
@@ -69,6 +95,7 @@ export function PainelTrecho({
           </button>
         </div>
         <div className="vao-nota">Só para representar no projeto o que existe no campo.</div>
+        {seletorSituacao}
 
         <div className="campo">
           <span>Tipo de rede</span>
@@ -165,6 +192,8 @@ export function PainelTrecho({
           ×
         </button>
       </div>
+
+      {seletorSituacao}
 
       {onEditarTipoRede && (
         <div className="campo">
