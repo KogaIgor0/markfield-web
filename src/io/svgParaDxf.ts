@@ -15,6 +15,10 @@ import { SIMBOLOS, type NomeSimbolo, type Prim } from "../domain/simbologia";
  * tem Y para baixo, então `fy(y) = H - y`.
  */
 
+/** Fonte dos textos do DXF (Arial TrueType; o CAD substitui se não a tiver). */
+export const FONTE_TEXTO = "arial.ttf";
+export const ESTILO_TEXTO = "MF_ARIAL";
+
 // ---------- matriz 2D (convenção SVG: [a b c d e f]) ----------
 export type Mat = [number, number, number, number, number, number];
 export const IDENT: Mat = [1, 0, 0, 1, 0, 0];
@@ -546,7 +550,7 @@ export function svgParaDxf(svg: Element, _op: OpcoesSvgDxf = {}): string {
         const halign = st.ancora === "middle" ? 1 : st.ancora === "end" ? 2 : 0;
         const cor = st.fill && !ehBranco(st.fill) ? corParaAci(st.fill) : 7;
         camadas.add(cam);
-        ent += rec(0, "TEXT") + rec(8, cam) + rec(62, cor) +
+        ent += rec(0, "TEXT") + rec(8, cam) + rec(62, cor) + rec(7, ESTILO_TEXTO) +
           rec(10, nn(px)) + rec(20, nn(fy(py))) + rec(30, "0.0") +
           rec(40, nn(h)) + rec(1, textoDxf(txt)) + rec(50, nn(rot)) + rec(72, halign) +
           rec(11, nn(px)) + rec(21, nn(fy(py))) + rec(31, "0.0");
@@ -569,6 +573,15 @@ export function svgParaDxf(svg: Element, _op: OpcoesSvgDxf = {}): string {
   }
   ltTab += rec(0, "ENDTAB");
 
+  // Estilo de texto: Arial (TrueType) em vez do txt.shx padrão do CAD. STANDARD também
+  // aponta para Arial, para que qualquer texto sem estilo explícito saia igual.
+  let stTab = rec(0, "TABLE") + rec(2, "STYLE") + rec(70, 2);
+  for (const nome of ["STANDARD", ESTILO_TEXTO]) {
+    stTab += rec(0, "STYLE") + rec(2, nome) + rec(70, 0) + rec(40, "0.0") + rec(41, "1.0") + rec(50, "0.0") +
+      rec(71, 0) + rec(42, "2.5") + rec(3, FONTE_TEXTO) + rec(4, "");
+  }
+  stTab += rec(0, "ENDTAB");
+
   let layTab = rec(0, "TABLE") + rec(2, "LAYER") + rec(70, camadas.size);
   for (const c of camadas) layTab += rec(0, "LAYER") + rec(2, c) + rec(70, 0) + rec(62, 7) + rec(6, "CONTINUOUS");
   layTab += rec(0, "ENDTAB");
@@ -586,8 +599,9 @@ export function svgParaDxf(svg: Element, _op: OpcoesSvgDxf = {}): string {
     rec(9, "$ACADVER") + rec(1, "AC1009") +
     rec(9, "$INSUNITS") + rec(70, 4) +
     rec(9, "$LTSCALE") + rec(40, "1.0") +
+    rec(9, "$TEXTSTYLE") + rec(7, ESTILO_TEXTO) +
     rec(0, "ENDSEC") +
-    rec(0, "SECTION") + rec(2, "TABLES") + ltTab + layTab + rec(0, "ENDSEC") +
+    rec(0, "SECTION") + rec(2, "TABLES") + ltTab + stTab + layTab + rec(0, "ENDSEC") +
     blk +
     rec(0, "SECTION") + rec(2, "ENTITIES") + ent + rec(0, "ENDSEC") +
     rec(0, "EOF")

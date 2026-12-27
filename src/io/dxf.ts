@@ -4,6 +4,7 @@ import { quebrarObservacao } from "../domain/observacao";
 import { caminhoDoTrecho, mapaDePontos } from "../domain/trechos";
 import { paraUtm } from "../geo/utm";
 import { camadaDoPonto, PACK_ELEKTRO, type CamadaDxf, type PackConcessionaria } from "../packs/elektro";
+import { ESTILO_TEXTO, FONTE_TEXTO } from "./svgParaDxf";
 
 /**
  * Renderizador de DXF de cadastro (Fase 3, fatia 1).
@@ -55,8 +56,19 @@ function texto(cam: string, c: [number, number], altura: number, s: string): str
     rec(8, cam) +
     rec(10, n(c[0])) + rec(20, n(c[1])) + rec(30, "0.0") +
     rec(40, n(altura)) +
-    rec(1, s)
+    rec(1, s) +
+    rec(7, ESTILO_TEXTO)
   );
+}
+
+/** Estilo de texto em Arial (TrueType), no lugar do txt.shx padrão do CAD. */
+function tabelaEstilos(): string {
+  let out = rec(0, "TABLE") + rec(2, "STYLE") + rec(70, 2);
+  for (const nome of ["STANDARD", ESTILO_TEXTO]) {
+    out += rec(0, "STYLE") + rec(2, nome) + rec(70, 0) + rec(40, "0.0") + rec(41, "1.0") + rec(50, "0.0") +
+      rec(71, 0) + rec(42, "2.5") + rec(3, FONTE_TEXTO) + rec(4, "");
+  }
+  return out + rec(0, "ENDTAB");
 }
 
 function tabelaCamadas(camadas: CamadaDxf[]): string {
@@ -132,6 +144,7 @@ export function gerarDxfCadastro(
     rec(9, "$INSUNITS") + rec(70, 6) + // 6 = metros
     rec(0, "ENDSEC") +
     rec(0, "SECTION") + rec(2, "TABLES") +
+    tabelaEstilos() +
     tabelaCamadas(usadas) +
     rec(0, "ENDSEC") +
     rec(0, "SECTION") + rec(2, "ENTITIES") +
