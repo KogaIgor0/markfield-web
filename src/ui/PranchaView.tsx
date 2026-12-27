@@ -142,7 +142,6 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
   const [mostrarEsforco, setMostrarEsforco] = useState(true);
   const [mostrarTrechos, setMostrarTrechos] = useState(true);
   const [mostrarSatelite, setMostrarSatelite] = useState(false);
-  const [mostrarOsmPrancha, setMostrarOsmPrancha] = useState(false);
   const [mostrarOverture, setMostrarOverture] = useState(false);
   const [feicoesOv, setFeicoesOv] = useState<FeicoesOverture | null>(null);
   const [carregandoOv, setCarregandoOv] = useState(false);
@@ -382,18 +381,6 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
       : null,
     [mostrarSatelite, buildTiles, zSat],
   );
-
-  // Mapa de ruas na prancha: Esri World Street Map — mesmo servidor do satélite,
-  // sem chave, sem bloqueio de localhost (tile.openstreetmap.org bloqueia dev).
-  const osmTiles = useMemo(() => {
-    if (!mostrarOsmPrancha) return null;
-    const z = Math.min(zSat, 17);
-    return buildTiles(
-      (_z, ty, tx) =>
-        `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${_z}/${ty}/${tx}`,
-      "osm", z,
-    );
-  }, [mostrarOsmPrancha, buildTiles, zSat]);
 
   // Overture (vetor): busca os tiles da área do projeto quando o usuário liga a camada.
   const areaOv = useMemo(() => {
@@ -715,10 +702,6 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
           <input type="checkbox" checked={mostrarSatelite} onChange={(e) => setMostrarSatelite(e.target.checked)} />
           🛰 Satélite
         </label>
-        <label className="prancha-chk">
-          <input type="checkbox" checked={mostrarOsmPrancha} onChange={(e) => setMostrarOsmPrancha(e.target.checked)} />
-          🌿 OSM
-        </label>
         <label className="prancha-chk" title="Edificações, água, mata e brejo (Overture Maps) — vão para o DXF em camadas próprias">
           <input type="checkbox" checked={mostrarOverture} onChange={(e) => setMostrarOverture(e.target.checked)} />
           🏠 Overture{mostrarOverture && carregandoOv ? "…" : ""}
@@ -842,13 +825,6 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
               <image key={t.key} x={t.x} y={t.y} width={t.w} height={t.h}
                 href={t.url} preserveAspectRatio="none" />
             ))}
-            {/* Overlay mapa de ruas (Esri Street Map) — semi-trans sobre sat, opaco sozinho */}
-            {osmTiles && osmTiles.map((t) => (
-              <image key={t.key} x={t.x} y={t.y} width={t.w} height={t.h}
-                href={t.url} preserveAspectRatio="none"
-                opacity={mostrarSatelite ? 0.5 : 1.0} />
-            ))}
-
             {/* Overture (vetor) — cada tipo em camada própria no DXF; o preenchimento fica fora do DXF */}
             {pathsOv && (
               <g>

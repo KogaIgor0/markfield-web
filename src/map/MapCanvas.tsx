@@ -88,14 +88,6 @@ const FONTE_ESRI_LABELS: maplibregl.RasterSourceSpecification = {
   attribution: "Labels © Esri",
 };
 
-// Tiles vetoriais OSM via MapTiler (esquema OpenMapTiles: landcover, building, transportation)
-const FONTE_OSM_VEC: maplibregl.VectorSourceSpecification = {
-  type: "vector",
-  url: `https://api.maptiler.com/tiles/v3/tiles.json?key=${MAPTILER_KEY}`,
-};
-
-const OSM_VEC_LYRS = ["osm-landcover", "osm-buildings", "osm-roads", "osm-paths"] as const;
-
 /**
  * Estilo base multi-camada: todas as 3 bases (satélite, ruas, híbrido)
  * são carregadas na inicialização. Alternar o estilo é apenas mudar
@@ -230,8 +222,6 @@ interface MapCanvasProps {
   onBdgdCarregado?: (resultado: BdgdCarregamentoResultado) => void;
   /** Estilo da base cartográfica ("satellite" | "streets" | "hybrid"). */
   estiloBase?: EstiloBase;
-  /** Mostra a camada vetorial OSM (estradas, edificações, vegetação). */
-  mostrarOsm?: boolean;
   /** Mostra a camada Overture Maps (edificações, água, cobertura do solo) — teste para o rural. */
   mostrarOverture?: boolean;
   /** Contagem do que a camada Overture traz na tela atual (para avaliar a cobertura). */
@@ -461,7 +451,6 @@ export function MapCanvas(props: MapCanvasProps) {
     bdgdFonteId,
     bdgdCarregarTrigger,
     estiloBase,
-    mostrarOsm,
     mostrarOverture,
     voarPara,
     capturarContextoBdgdTrigger,
@@ -526,7 +515,6 @@ export function MapCanvas(props: MapCanvasProps) {
     mapRef.current = map;
     map.on("load", () => {
       prontoRef.current = true;
-      inicializarCamadasOsmVec(map);
       void inicializarOverture(map).then(() => {
         aplicarVisibilidadeOverture(map, propsRef.current.mostrarOverture ?? false);
       });
@@ -534,8 +522,6 @@ export function MapCanvas(props: MapCanvasProps) {
       inicializarCamadaKmlRede(map);
       // Aplica estilo inicial (pode ter sido alterado antes do load)
       aplicarEstiloBase(map, propsRef.current.estiloBase ?? "satellite");
-      // Aplica visibilidade OSM inicial
-      aplicarVisibilidadeOsmVec(map, propsRef.current.mostrarOsm ?? false);
     });
 
     const emModoAdicionar = () => typeof propsRef.current.modo === "object";
@@ -1159,13 +1145,6 @@ export function MapCanvas(props: MapCanvasProps) {
     if (!map || !prontoRef.current) return;
     aplicarEstiloBase(map, estiloBase ?? "satellite");
   }, [estiloBase]);
-
-  // Camada vetorial OSM (estradas, edificações, vegetação)
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !prontoRef.current) return;
-    aplicarVisibilidadeOsmVec(map, mostrarOsm ?? false);
-  }, [mostrarOsm]);
 
   // Camada Overture (edificações, água, cobertura do solo) + contagem do que há na tela
   useEffect(() => {
@@ -2685,78 +2664,6 @@ function desenharProjeto(
   });
 }
 
-/** Inicializa as camadas vetoriais OSM (estradas, edifícios, vegetação) — todas ocultas. */
-function inicializarCamadasOsmVec(map: maplibregl.Map) {
-  if (map.getSource("osm-vec-src")) return;
-  map.addSource("osm-vec-src", FONTE_OSM_VEC);
-
-  // Vegetação / cobertura do solo
-  map.addLayer({
-    id: "osm-landcover",
-    type: "fill",
-    source: "osm-vec-src",
-    "source-layer": "landcover",
-    layout: { visibility: "none" },
-    paint: {
-      "fill-color": [
-        "match", ["get", "class"],
-        ["wood", "forest"], "#2d6a35",
-        "grass", "#57a05a",
-        "wetland", "#3d9b78",
-        "#5a9e5e",
-      ],
-      "fill-opacity": 0.4,
-    },
-  });
-
-  // Edificações
-  map.addLayer({
-    id: "osm-buildings",
-    type: "fill",
-    source: "osm-vec-src",
-    "source-layer": "building",
-    layout: { visibility: "none" },
-    paint: {
-      "fill-color": "#c8a96e",
-      "fill-opacity": 0.55,
-      "fill-outline-color": "#9a7240",
-    },
-  });
-
-  // Estradas (secondary+)
-  map.addLayer({
-    id: "osm-roads",
-    type: "line",
-    source: "osm-vec-src",
-    "source-layer": "transportation",
-    filter: ["match", ["get", "class"],
-      ["motorway", "trunk", "primary", "secondary", "tertiary", "minor"], true, false],
-    layout: { visibility: "none", "line-cap": "round", "line-join": "round" },
-    paint: {
-      "line-color": "#ffffff",
-      "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1, 16, 4],
-      "line-opacity": 0.85,
-    },
-  });
-
-  // Caminhos e trilhas
-  map.addLayer({
-    id: "osm-paths",
-    type: "line",
-    source: "osm-vec-src",
-    "source-layer": "transportation",
-    filter: ["match", ["get", "class"], ["path", "track", "service"], true, false],
-    layout: { visibility: "none", "line-cap": "round", "line-join": "round" },
-    paint: {
-      "line-color": "#ffe082",
-      "line-width": ["interpolate", ["linear"], ["zoom"], 12, 0.8, 16, 2.5],
-      "line-dasharray": [3, 1.5],
-      "line-opacity": 0.8,
-    },
-  });
-}
-
-
 // ── Overture Maps (vetor aberto: edificações, água, cobertura do solo) ───────────────────────
 export interface OvertureStats {
   construcoes: number;
@@ -2850,14 +2757,6 @@ function contarOverture(map: maplibregl.Map): OvertureStats {
     camadas: [...OV_LAYERS_USADOS.base, ...OV_LAYERS_USADOS.bld],
     erro: map.getSource("ov-base") ? undefined : "camada ainda não carregada (rede bloqueada?)",
   };
-}
-
-/** Liga ou desliga as camadas vetoriais OSM. */
-function aplicarVisibilidadeOsmVec(map: maplibregl.Map, visivel: boolean) {
-  const vis: "visible" | "none" = visivel ? "visible" : "none";
-  for (const id of OSM_VEC_LYRS) {
-    if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", vis);
-  }
 }
 
 /** Enquadra nos pontos e nas fotos confiáveis (ignora GPS lixo). */

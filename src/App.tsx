@@ -176,7 +176,6 @@ export function App() {
   const [modoInserirExistente, setModoInserirExistente] = useState<"poste" | "trafo" | "segmento" | null>(null);
   const [, setBdgdCarregado] = useState(false); // (sem uso: a prancha não depende mais da BDGD)
   const [estiloBase, setEstiloBase] = useState<EstiloBase>("satellite");
-  const [mostrarOsm, setMostrarOsm] = useState(false);
   const [mostrarOverture, setMostrarOverture] = useState(false);
   const [statsOverture, setStatsOverture] = useState<OvertureStats | null>(null);
   const [voarPara, setVoarPara] = useState<MapAlvo | null>(null);
@@ -1691,7 +1690,6 @@ export function App() {
           wgs84Derivacao={wgs84Derivacao}
           onAreaBdgdCapturada={onAreaBdgdCapturada}
           estiloBase={estiloBase}
-          mostrarOsm={mostrarOsm}
           mostrarOverture={mostrarOverture}
           onOvertureStats={setStatsOverture}
           voarPara={voarPara}
@@ -2200,14 +2198,6 @@ export function App() {
           >
             <span className="tv-icon">🗺</span>
             <span className="tv-label">BDGD</span>
-          </button>
-          <button
-            className={`tv-btn${mostrarOsm ? " active" : ""}`}
-            onClick={() => setMostrarOsm((v) => !v)}
-            title="Sobrepor camada OSM (ruas e referências)"
-          >
-            <span className="tv-icon">🌿</span>
-            <span className="tv-label">OSM</span>
           </button>
           <button
             className={`tv-btn${mostrarOverture ? " active" : ""}`}
