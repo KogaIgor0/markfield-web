@@ -224,7 +224,11 @@ export function modelarEsforcos(projeto: Projeto, opcoes: OpcoesEsforco = {}): R
   let pendentes = 0;
   let instalados = 0;
   for (const p of projeto.pontos) {
-    const fs = forcasAosVizinhos(p.id, porId, adjH);
+    // Rede EXISTENTE não tem esforço calculado (regra do Igor, 27/12/2026): o poste existente
+    // fica sem resultante, sem lanças na memória de cálculo e sem sugestão de poste/estai.
+    // Os vãos existentes continuam puxando os postes NOVOS vizinhos (cálculo no poste novo).
+    const existente = ehTipoExistente(p.tipo);
+    const fs = existente ? [] : forcasAosVizinhos(p.id, porId, adjH);
     const nviz = fs.length;
     let sx = 0;
     let sy = 0;
@@ -235,8 +239,7 @@ export function modelarEsforcos(projeto: Projeto, opcoes: OpcoesEsforco = {}): R
     const esforcoDaN = Math.hypot(sx, sy); // R = |Σ Hᵢ·ûᵢ|
     // Capacidade: prioridade pro tipo de poste (B8); senão o valor manual; senão o padrão.
     const capacidadeDaN = capacidadeDoPoste(p.posteTipo) ?? p.capacidadeDaN ?? capacidadePadrao;
-    // Rede existente não é projetada: não pede estai (mas seus vãos continuam puxando os vizinhos).
-    const existente = ehTipoExistente(p.tipo);
+    // Rede existente não é projetada: não pede estai.
     const precisaEstai = !existente && nviz > 0 && esforcoDaN > capacidadeDaN + 1e-6;
     // Poste sugerido pelo esforço (menor que aguenta, 11 m circular — piloto).
     const sug = sugerirPoste(esforcoDaN);
@@ -271,7 +274,7 @@ export function modelarEsforcos(projeto: Projeto, opcoes: OpcoesEsforco = {}): R
 
     // Lanças detalhadas (memória de cálculo): azimute, vão, cabo e H de cada uma.
     const lancas: LancaCalculo[] = [];
-    {
+    if (!existente) {
       const o = porId.get(p.id)!;
       for (const l of adjH.get(p.id) ?? []) {
         const v = porId.get(l.viz);
@@ -299,13 +302,13 @@ export function modelarEsforcos(projeto: Projeto, opcoes: OpcoesEsforco = {}): R
       precisaEstai,
       estais,
       pendente,
-      vaos: nviz,
+      vaos: existente ? 0 : nviz,
       azimuteEsforco,
       sugestaoAzimute,
       aproximado: true,
       posteTipo: p.posteTipo,
-      posteSugerido: sug.tipo.codigo,
-      posteSugeridoAguenta: sug.aguenta,
+      posteSugerido: existente ? undefined : sug.tipo.codigo,
+      posteSugeridoAguenta: existente ? undefined : sug.aguenta,
     });
   }
 

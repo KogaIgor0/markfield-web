@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Projeto, Ponto, Trecho } from "./model";
+import { projetoVazio, type Projeto, type Ponto, type Trecho } from "./model";
 import { modelarEsforcos, TRACAO_DAN, CAPACIDADE_PADRAO_DAN } from "./esforco";
 
 // Ponto por metros (E/N) a partir de uma origem, convertendo pra lat/lng aprox.
@@ -195,5 +195,31 @@ describe("tração reduzida — transferência de esforço (E-05)", () => {
     const trsFrouxo = [trs[0], trs[1], { ...trs[2], tracaoReduzida: true }];
     const comFrouxo = modelarEsforcos(projeto([A, D, C, B], trsFrouxo));
     expect(comFrouxo.postes.get("D")!.precisaEstai).toBe(false); // ramal frouxo (215 < 400)
+  });
+});
+
+describe("rede existente não tem esforço calculado", () => {
+  it("poste existente fica com R=0 e sem lanças; o poste novo vizinho continua sendo calculado", () => {
+    const base = projetoVazio("t", "compacta");
+    const D = 0.001;
+    const pr = {
+      ...base,
+      pontos: [
+        { id: "e1", tipo: "posteCircularExistente", wgs84: { lat: 0, lng: 0 }, origem: "web" },
+        { id: "e2", tipo: "posteCircularExistente", wgs84: { lat: 0, lng: D }, origem: "web", estais: [{ id: "x", azimuteGraus: 0 }] },
+        { id: "n1", tipo: "postePropostoo", numero: "1", wgs84: { lat: D, lng: D }, origem: "web" },
+      ],
+      trechos: [
+        { id: "t1", dePontoId: "e1", aPontoId: "e2", classe: "primaria", situacao: "existente", tipoCabo: "S4/0", origem: "web" },
+        { id: "t2", dePontoId: "e2", aPontoId: "n1", classe: "primaria", situacao: "proposta", tipoCabo: "A35P", origem: "web" },
+      ],
+    } as never;
+    const r = modelarEsforcos(pr);
+    const e2 = r.postes.get("e2")!;
+    expect(e2.esforcoDaN).toBe(0);
+    expect(e2.lancas).toHaveLength(0);
+    expect(e2.vaos).toBe(0);
+    expect(e2.estais).toHaveLength(1); // o estai marcado continua representado
+    expect(r.postes.get("n1")!.esforcoDaN).toBeGreaterThan(0);
   });
 });
