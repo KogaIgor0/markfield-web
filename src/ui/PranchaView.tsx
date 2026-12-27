@@ -973,48 +973,6 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
               return (
                 <g key={`ln-${l.id}`} data-camada={info.camadaDxf}>
                   <SimboloLinhaLivre estilo={l.estilo} d={d} marcas={l.estilo === "cerca" ? marcasXAoLongo(l.pts) : ""} />
-                  {l.marcas.map((m0, i) => {
-                    const vivo = arrastoMarca && arrastoMarca.id === m0.id ? arrastoMarca : null;
-                    if (m0.tipo === "seccionamento") {
-                      const m = vivo ? { ...m0, x: vivo.x, y: vivo.y, ang: vivo.ang ?? m0.ang } : m0;
-                      return (
-                        <g key={`sc-${i}`} data-camada="MF_CERCA_SECCIONAMENTO" transform={`translate(${m.x.toFixed(2)} ${m.y.toFixed(2)}) rotate(${m.ang.toFixed(2)}) scale(0.6)`}>
-                          {/* Elo isolante: cápsula com uma argola (anel + ponto) em cada ponta — proporção do desenho do projetista. */}
-                          <rect x={-2.5} y={-1.0} width={5.0} height={2.0} rx={1.0} fill="#fff" stroke="#000" strokeWidth={0.28} />
-                          <circle cx={-1.5} cy={0} r={0.55} fill="none" stroke="#000" strokeWidth={0.28} />
-                          <circle cx={1.5} cy={0} r={0.55} fill="none" stroke="#000" strokeWidth={0.28} />
-                          <circle cx={-1.5} cy={0} r={0.12} fill="none" stroke="#000" strokeWidth={0.3} />
-                          <circle cx={1.5} cy={0} r={0.12} fill="none" stroke="#000" strokeWidth={0.3} />
-                          {/* alça de arrasto (fora do PDF/DXF): desliza pela cerca */}
-                          <circle data-sem-dxf="1" cx={0} cy={0} r={4.5} fill="rgba(0,0,0,0)" stroke="none" style={{ cursor: "move" }}
-                            onPointerDown={(ev) => arrastarMarca(ev, l, m0)}>
-                            <title>Arraste para deslizar pela cerca</title>
-                          </circle>
-                        </g>
-                      );
-                    }
-                    // Aterramento: haste da cerca até o símbolo; a ponta do símbolo é arrastável (como os equipamentos do poste).
-                    const E = 1.5, stub = L_TRACO * E, hasteMm = 2.4;
-                    const nx = Math.cos(((m0.ang - 90) * Math.PI) / 180), ny = Math.sin(((m0.ang - 90) * Math.PI) / 180);
-                    let ex = m0.x + nx * (hasteMm + stub), ey = m0.y + ny * (hasteMm + stub);
-                    if (m0.sim) { ex = m0.x + m0.sim.dx; ey = m0.y + m0.sim.dy; }
-                    if (vivo) { ex = vivo.x; ey = vivo.y; }
-                    let vx = ex - m0.x, vy = ey - m0.y, len = Math.hypot(vx, vy);
-                    if (len < stub + 1) { if (len < 1e-6) { vx = nx; vy = ny; len = 1; } const k = (stub + 1) / len; ex = m0.x + vx * k; ey = m0.y + vy * k; vx = ex - m0.x; vy = ey - m0.y; len = Math.hypot(vx, vy); }
-                    const ux = vx / len, uy = vy / len;
-                    const angS = (Math.atan2(uy, ux) * 180) / Math.PI;
-                    return (
-                      <g key={`at-${i}`} data-camada="MF_CERCA_ATERRAMENTO">
-                        <line x1={m0.x} y1={m0.y} x2={ex - ux * stub} y2={ey - uy * stub} stroke="#000" strokeWidth={0.28} />
-                        <SimboloSvg nome="ATERRAMENTO_INSTALAR" x={ex} y={ey} e={E} sw={0.28} rot={angS} />
-                        <circle data-sem-dxf="1" cx={ex} cy={ey} r={3.4} fill="rgba(0,0,0,0)" stroke="none" style={{ cursor: "move" }}
-                          onPointerDown={(ev) => arrastarMarca(ev, l, m0)}
-                          onDoubleClick={() => onEditarMarcaCerca?.(l.id, m0.id, { sim: undefined })}>
-                          <title>Arraste para reposicionar · duplo clique: posição padrão</title>
-                        </circle>
-                      </g>
-                    );
-                  })}
                   {l.rotulo && (() => {
                     const t = posicaoTextoLinha(l.pts);
                     return t ? (
@@ -1770,6 +1728,54 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                   </g>
                 );
               })}
+
+            {/* Seccionamentos/aterramentos da cerca: por cima de tudo, para as alças de arrasto sempre receberem o clique. */}
+            {linhasMm.map((l) => (
+              <g key={`mc-${l.id}`}>
+                  {l.marcas.map((m0, i) => {
+                    const vivo = arrastoMarca && arrastoMarca.id === m0.id ? arrastoMarca : null;
+                    if (m0.tipo === "seccionamento") {
+                      const m = vivo ? { ...m0, x: vivo.x, y: vivo.y, ang: vivo.ang ?? m0.ang } : m0;
+                      return (
+                        <g key={`sc-${i}`} data-camada="MF_CERCA_SECCIONAMENTO" transform={`translate(${m.x.toFixed(2)} ${m.y.toFixed(2)}) rotate(${m.ang.toFixed(2)}) scale(0.6)`}>
+                          {/* Elo isolante: cápsula com uma argola (anel + ponto) em cada ponta — proporção do desenho do projetista. */}
+                          <rect x={-2.5} y={-1.0} width={5.0} height={2.0} rx={1.0} fill="#fff" stroke="#000" strokeWidth={0.28} />
+                          <circle cx={-1.5} cy={0} r={0.55} fill="none" stroke="#000" strokeWidth={0.28} />
+                          <circle cx={1.5} cy={0} r={0.55} fill="none" stroke="#000" strokeWidth={0.28} />
+                          <circle cx={-1.5} cy={0} r={0.12} fill="none" stroke="#000" strokeWidth={0.3} />
+                          <circle cx={1.5} cy={0} r={0.12} fill="none" stroke="#000" strokeWidth={0.3} />
+                          {/* alça de arrasto (fora do PDF/DXF): desliza pela cerca */}
+                          <circle data-sem-dxf="1" cx={0} cy={0} r={4.5} fill="rgba(0,0,0,0)" stroke="none" style={{ cursor: "move" }}
+                            onPointerDown={(ev) => arrastarMarca(ev, l, m0)}>
+                            <title>Arraste para deslizar pela cerca</title>
+                          </circle>
+                        </g>
+                      );
+                    }
+                    // Aterramento: haste da cerca até o símbolo; a ponta do símbolo é arrastável (como os equipamentos do poste).
+                    const E = 1.5, stub = L_TRACO * E, hasteMm = 2.4;
+                    const nx = Math.cos(((m0.ang - 90) * Math.PI) / 180), ny = Math.sin(((m0.ang - 90) * Math.PI) / 180);
+                    let ex = m0.x + nx * (hasteMm + stub), ey = m0.y + ny * (hasteMm + stub);
+                    if (m0.sim) { ex = m0.x + m0.sim.dx; ey = m0.y + m0.sim.dy; }
+                    if (vivo) { ex = vivo.x; ey = vivo.y; }
+                    let vx = ex - m0.x, vy = ey - m0.y, len = Math.hypot(vx, vy);
+                    if (len < stub + 1) { if (len < 1e-6) { vx = nx; vy = ny; len = 1; } const k = (stub + 1) / len; ex = m0.x + vx * k; ey = m0.y + vy * k; vx = ex - m0.x; vy = ey - m0.y; len = Math.hypot(vx, vy); }
+                    const ux = vx / len, uy = vy / len;
+                    const angS = (Math.atan2(uy, ux) * 180) / Math.PI;
+                    return (
+                      <g key={`at-${i}`} data-camada="MF_CERCA_ATERRAMENTO">
+                        <line x1={m0.x} y1={m0.y} x2={ex - ux * stub} y2={ey - uy * stub} stroke="#000" strokeWidth={0.28} />
+                        <SimboloSvg nome="ATERRAMENTO_INSTALAR" x={ex} y={ey} e={E} sw={0.28} rot={angS} />
+                        <circle data-sem-dxf="1" cx={ex} cy={ey} r={3.4} fill="rgba(0,0,0,0)" stroke="none" style={{ cursor: "move" }}
+                          onPointerDown={(ev) => arrastarMarca(ev, l, m0)}
+                          onDoubleClick={() => onEditarMarcaCerca?.(l.id, m0.id, { sim: undefined })}>
+                          <title>Arraste para reposicionar · duplo clique: posição padrão</title>
+                        </circle>
+                      </g>
+                    );
+                  })}
+              </g>
+            ))}
           </g>
 
           {!cabe && !celulas && (

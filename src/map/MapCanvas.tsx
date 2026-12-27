@@ -609,7 +609,7 @@ export function MapCanvas(props: MapCanvasProps) {
         propsRef.current.onPontoClicado?.(id);
         return;
       }
-      if (emModoAdicionar()) return;
+      if (emModoAdicionar() || propsRef.current.modoMarcaCerca) return; // marcando cerca: o clique vira marca, não seleciona poste
       e.preventDefault(); // impede o pan do mapa
       // Já em modo mover DESTE ponto: inicia o arraste (sem reselecionar, o que
       // apagaria o modo mover). Qualquer outro ponto: só seleciona.
