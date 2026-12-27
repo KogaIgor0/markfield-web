@@ -30,6 +30,7 @@ import {
 } from "../domain/prancha";
 import type { AreaBdgd } from "../domain/model";
 import { svgParaDxf } from "../io/svgParaDxf";
+import { buscarOverture, type FeicoesOverture, type Par, type PoligonoOv } from "../map/overtureTiles";
 import { L_TRACO, SIMBOLOS, simboloDoTipo, type NomeSimbolo } from "../domain/simbologia";
 
 const L_TRACO_MM = L_TRACO; // unidades do símbolo
@@ -141,6 +142,9 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
   const [mostrarTrechos, setMostrarTrechos] = useState(true);
   const [mostrarSatelite, setMostrarSatelite] = useState(false);
   const [mostrarOsmPrancha, setMostrarOsmPrancha] = useState(false);
+  const [mostrarOverture, setMostrarOverture] = useState(false);
+  const [feicoesOv, setFeicoesOv] = useState<FeicoesOverture | null>(null);
+  const [carregandoOv, setCarregandoOv] = useState(false);
   /** Índice da célula atual na grade de pranchas múltiplas (null = folha única). */
   const [celulaIdx, setCelulaIdx] = useState<number | null>(null);
 
@@ -384,6 +388,63 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
       "osm", z,
     );
   }, [mostrarOsmPrancha, buildTiles, zSat]);
+
+  // Overture (vetor): busca os tiles da área do projeto quando o usuário liga a camada.
+  const areaOv = useMemo(() => {
+    let sul = Infinity, norte = -Infinity, oeste = Infinity, leste = -Infinity;
+    if (areaBdgd?.bbox) {
+      sul = areaBdgd.bbox.sul; norte = areaBdgd.bbox.norte; oeste = areaBdgd.bbox.oeste; leste = areaBdgd.bbox.leste;
+    }
+    for (const p of projeto.pontos) {
+      sul = Math.min(sul, p.wgs84.lat); norte = Math.max(norte, p.wgs84.lat);
+      oeste = Math.min(oeste, p.wgs84.lng); leste = Math.max(leste, p.wgs84.lng);
+    }
+    if (!Number.isFinite(sul)) return null;
+    const m = 0.002; // ~200 m de folga
+    return { sul: sul - m, norte: norte + m, oeste: oeste - m, leste: leste + m };
+  }, [areaBdgd, projeto.pontos]);
+
+  useEffect(() => {
+    if (!mostrarOverture || !areaOv) return;
+    let vivo = true;
+    setCarregandoOv(true);
+    buscarOverture(areaOv)
+      .then((f) => { if (vivo) setFeicoesOv(f); })
+      .catch(() => { if (vivo) setFeicoesOv({ construcoes: [], agua: [], aguaLinhas: [], vegetacao: [], brejo: [], falhas: 1 }); })
+      .finally(() => { if (vivo) setCarregandoOv(false); });
+    return () => { vivo = false; };
+  }, [mostrarOverture, areaOv]);
+
+  // Feições Overture projetadas na folha (mm) como caminhos SVG.
+  const pathsOv = useMemo(() => {
+    if (!mostrarOverture || !feicoesOv) return null;
+    const xy = (c: Par) => {
+      const [x, y] = toSvg({ lat: c[1], lng: c[0] });
+      return `${x.toFixed(2)} ${y.toFixed(2)}`;
+    };
+    const margem = 20;
+    const dentro = (anel: Par[]) => {
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (const c of anel) {
+        const [x, y] = toSvg({ lat: c[1], lng: c[0] });
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      }
+      return x1 >= desenho.x - margem && x0 <= desenho.x + desenho.w + margem
+        && y1 >= desenho.y - margem && y0 <= desenho.y + desenho.h + margem;
+    };
+    const polis = (lista: PoligonoOv[]) =>
+      lista.filter((pl) => pl[0] && dentro(pl[0]))
+        .map((pl) => pl.map((anel) => `M${anel.map(xy).join(" L")} Z`).join(" "))
+        .join(" ");
+    const linhas = feicoesOv.aguaLinhas.filter((l) => dentro(l)).map((l) => `M${l.map(xy).join(" L")}`).join(" ");
+    return {
+      construcoes: polis(feicoesOv.construcoes),
+      agua: polis(feicoesOv.agua),
+      aguaLinhas: linhas,
+      vegetacao: polis(feicoesOv.vegetacao),
+      brejo: polis(feicoesOv.brejo),
+    };
+  }, [mostrarOverture, feicoesOv, toSvg, desenho]);
 
   // O DXF é gerado a partir do PRÓPRIO SVG exibido (cópia fiel da prancha na tela / PDF).
   const baixarDxf = () => {
@@ -640,6 +701,13 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
           <input type="checkbox" checked={mostrarOsmPrancha} onChange={(e) => setMostrarOsmPrancha(e.target.checked)} />
           🌿 OSM
         </label>
+        <label className="prancha-chk" title="Edificações, água, mata e brejo (Overture Maps) — vão para o DXF em camadas próprias">
+          <input type="checkbox" checked={mostrarOverture} onChange={(e) => setMostrarOverture(e.target.checked)} />
+          🏠 Overture{mostrarOverture && carregandoOv ? "…" : ""}
+          {mostrarOverture && !carregandoOv && feicoesOv && feicoesOv.falhas > 0 && (
+            <span title="Parte dos tiles Overture não carregou (rede/CORS)" style={{ color: "#c0392b" }}> ⚠</span>
+          )}
+        </label>
         {/* Navegação multi-prancha */}
         {celulas && pagCalc === null && (
           <>
@@ -745,6 +813,31 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                 href={t.url} preserveAspectRatio="none"
                 opacity={mostrarSatelite ? 0.5 : 1.0} />
             ))}
+
+            {/* Overture (vetor) — cada tipo em camada própria no DXF; o preenchimento fica fora do DXF */}
+            {pathsOv && (
+              <g>
+                {pathsOv.vegetacao && (<>
+                  <path data-sem-dxf d={pathsOv.vegetacao} fill="#2e8b4a" fillOpacity={0.28} fillRule="evenodd" stroke="none" />
+                  <path data-camada="MF_VEGETACAO" d={pathsOv.vegetacao} fill="none" stroke="#1f6b3a" strokeWidth={0.15} strokeDasharray="1.2 0.6" />
+                </>)}
+                {pathsOv.brejo && (<>
+                  <path data-sem-dxf d={pathsOv.brejo} fill="#2aa6a0" fillOpacity={0.3} fillRule="evenodd" stroke="none" />
+                  <path data-camada="MF_BREJO" d={pathsOv.brejo} fill="none" stroke="#168a84" strokeWidth={0.15} strokeDasharray="0.6 0.6" />
+                </>)}
+                {pathsOv.agua && (<>
+                  <path data-sem-dxf d={pathsOv.agua} fill="#3b82f6" fillOpacity={0.4} fillRule="evenodd" stroke="none" />
+                  <path data-camada="MF_HIDROGRAFIA" d={pathsOv.agua} fill="none" stroke="#1d4ed8" strokeWidth={0.2} />
+                </>)}
+                {pathsOv.aguaLinhas && (
+                  <path data-camada="MF_HIDROGRAFIA" d={pathsOv.aguaLinhas} fill="none" stroke="#1d4ed8" strokeWidth={0.35} />
+                )}
+                {pathsOv.construcoes && (<>
+                  <path data-sem-dxf d={pathsOv.construcoes} fill="#f0a04b" fillOpacity={0.55} fillRule="evenodd" stroke="none" />
+                  <path data-camada="MF_EDIFICACOES" d={pathsOv.construcoes} fill="none" stroke="#a05a10" strokeWidth={0.2} />
+                </>)}
+              </g>
+            )}
 
             {!bbox && (
               <text x={desenho.x + desenho.w / 2} y={desenho.y + desenho.h / 2} fontSize={4} textAnchor="middle" fill="#666">

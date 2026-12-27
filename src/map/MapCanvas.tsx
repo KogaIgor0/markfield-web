@@ -1,3 +1,4 @@
+import { OVERTURE_BASE_URL, OVERTURE_BLD_URL } from "./overtureTiles";
 import { useEffect, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -2757,16 +2758,6 @@ function inicializarCamadasOsmVec(map: maplibregl.Map) {
 
 
 // ── Overture Maps (vetor aberto: edificações, água, cobertura do solo) ───────────────────────
-// Tiles oficiais da Overture em PMTiles (feitos para o "X-ray" deles — bom para AVALIAR a cobertura;
-// para produção, hospedar uma cópia própria). Sobrescreva com VITE_OVERTURE_BASE / VITE_OVERTURE_BLD.
-const OVERTURE_RELEASE = "2026-12-16.0";
-const OVERTURE_BASE_URL =
-  (import.meta.env.VITE_OVERTURE_BASE as string | undefined) ??
-  `https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles/${OVERTURE_RELEASE}/base.pmtiles`;
-const OVERTURE_BLD_URL =
-  (import.meta.env.VITE_OVERTURE_BLD as string | undefined) ??
-  `https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles/${OVERTURE_RELEASE}/buildings.pmtiles`;
-
 export interface OvertureStats {
   construcoes: number;
   agua: number;
