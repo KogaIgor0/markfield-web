@@ -231,6 +231,10 @@ interface MapCanvasProps {
   estiloBase?: EstiloBase;
   /** Mostra a camada vetorial OSM (estradas, edificações, vegetação). */
   mostrarOsm?: boolean;
+  /** Mostra a camada Overture Maps (edificações, água, cobertura do solo) — teste para o rural. */
+  mostrarOverture?: boolean;
+  /** Contagem do que a camada Overture traz na tela atual (para avaliar a cobertura). */
+  onOvertureStats?: (stats: OvertureStats | null) => void;
   /** Voa para um ponto/bbox no mapa. Trocar o objeto dispara o flyTo. */
   voarPara?: MapAlvo | null;
   /**
@@ -457,6 +461,7 @@ export function MapCanvas(props: MapCanvasProps) {
     bdgdCarregarTrigger,
     estiloBase,
     mostrarOsm,
+    mostrarOverture,
     voarPara,
     capturarContextoBdgdTrigger,
     kmlRedeGeojson,
@@ -521,6 +526,9 @@ export function MapCanvas(props: MapCanvasProps) {
     map.on("load", () => {
       prontoRef.current = true;
       inicializarCamadasOsmVec(map);
+      void inicializarOverture(map).then(() => {
+        aplicarVisibilidadeOverture(map, propsRef.current.mostrarOverture ?? false);
+      });
       inicializarCamadasBdgd(map);
       inicializarCamadaKmlRede(map);
       // Aplica estilo inicial (pode ter sido alterado antes do load)
@@ -1157,6 +1165,34 @@ export function MapCanvas(props: MapCanvasProps) {
     if (!map || !prontoRef.current) return;
     aplicarVisibilidadeOsmVec(map, mostrarOsm ?? false);
   }, [mostrarOsm]);
+
+  // Camada Overture (edificações, água, cobertura do solo) + contagem do que há na tela
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !prontoRef.current) return;
+    aplicarVisibilidadeOverture(map, mostrarOverture ?? false);
+    if (!mostrarOverture) {
+      propsRef.current.onOvertureStats?.(null);
+      return;
+    }
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const contar = () => propsRef.current.onOvertureStats?.(contarOverture(map));
+    const agendar = (e?: { sourceId?: string }) => {
+      if (e && e.sourceId && !e.sourceId.startsWith("ov-")) return;
+      if (t) clearTimeout(t);
+      t = setTimeout(contar, 250);
+    };
+    contar();
+    map.on("idle", agendar);
+    map.on("moveend", agendar);
+    map.on("sourcedata", agendar);
+    return () => {
+      if (t) clearTimeout(t);
+      map.off("idle", agendar);
+      map.off("moveend", agendar);
+      map.off("sourcedata", agendar);
+    };
+  }, [mostrarOverture]);
 
   // Voar para ponto/bbox (cada novo objeto de referência dispara um flyTo)
   useEffect(() => {
@@ -2717,6 +2753,112 @@ function inicializarCamadasOsmVec(map: maplibregl.Map) {
       "line-opacity": 0.8,
     },
   });
+}
+
+
+// ── Overture Maps (vetor aberto: edificações, água, cobertura do solo) ───────────────────────
+// Tiles oficiais da Overture em PMTiles (feitos para o "X-ray" deles — bom para AVALIAR a cobertura;
+// para produção, hospedar uma cópia própria). Sobrescreva com VITE_OVERTURE_BASE / VITE_OVERTURE_BLD.
+const OVERTURE_RELEASE = "2026-12-16.0";
+const OVERTURE_BASE_URL =
+  (import.meta.env.VITE_OVERTURE_BASE as string | undefined) ??
+  `https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles/${OVERTURE_RELEASE}/base.pmtiles`;
+const OVERTURE_BLD_URL =
+  (import.meta.env.VITE_OVERTURE_BLD as string | undefined) ??
+  `https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles/${OVERTURE_RELEASE}/buildings.pmtiles`;
+
+export interface OvertureStats {
+  construcoes: number;
+  agua: number;
+  vegetacao: number;
+  brejo: number;
+  /** Camadas que o arquivo de tiles declara (diagnóstico). */
+  camadas: string[];
+  erro?: string;
+}
+
+const OV_LYRS: string[] = [];
+const OV_LAYERS_USADOS = { base: [] as string[], bld: [] as string[] };
+
+/** Primeira camada do projeto já criada no mapa — as camadas Overture entram ANTES dela (por baixo). */
+function primeiraCamadaProjeto(map: maplibregl.Map): string | undefined {
+  const ids = new Set<string>(Object.values(LYR) as string[]);
+  return map.getStyle().layers.find((l) => ids.has(l.id))?.id;
+}
+
+async function inicializarOverture(map: maplibregl.Map) {
+  if (map.getSource("ov-base")) return;
+  let camadasBase: string[] = ["land_cover", "land_use", "water", "land"];
+  let camadasBld: string[] = ["building"];
+  try {
+    const mb = await new PMTiles(OVERTURE_BASE_URL).getMetadata() as { vector_layers?: { id: string }[] };
+    if (mb?.vector_layers?.length) camadasBase = mb.vector_layers.map((l) => l.id);
+    const mp = await new PMTiles(OVERTURE_BLD_URL).getMetadata() as { vector_layers?: { id: string }[] };
+    if (mp?.vector_layers?.length) camadasBld = mp.vector_layers.map((l) => l.id);
+  } catch {
+    // sem metadados (rede bloqueada?): segue com os nomes padrão; o erro aparece na contagem
+  }
+  OV_LAYERS_USADOS.base = camadasBase;
+  OV_LAYERS_USADOS.bld = camadasBld;
+  map.addSource("ov-base", { type: "vector", url: `pmtiles://${OVERTURE_BASE_URL}` });
+  map.addSource("ov-bld", { type: "vector", url: `pmtiles://${OVERTURE_BLD_URL}` });
+  const antes = primeiraCamadaProjeto(map);
+  const add = (spec: maplibregl.LayerSpecification) => {
+    map.addLayer(spec, antes);
+    OV_LYRS.push(spec.id);
+  };
+  const vis = { visibility: "none" as const };
+  if (camadasBase.includes("land_cover")) {
+    add({
+      id: "ov-landcover", type: "fill", source: "ov-base", "source-layer": "land_cover", layout: vis,
+      paint: {
+        "fill-color": ["match", ["get", "subtype"],
+          "forest", "#1f6b3a", "wetland", "#2aa6a0", "mangrove", "#2aa6a0",
+          "shrub", "#6f9a3a", "grass", "#8fbf5a", "crop", "#c9b458", "barren", "#b79a73", "#7aa05a"],
+        "fill-opacity": 0.42,
+      },
+    });
+  }
+  if (camadasBase.includes("water")) {
+    add({
+      id: "ov-water", type: "fill", source: "ov-base", "source-layer": "water", layout: vis,
+      filter: ["==", ["geometry-type"], "Polygon"],
+      paint: { "fill-color": "#3b82f6", "fill-opacity": 0.5 },
+    });
+    add({
+      id: "ov-water-line", type: "line", source: "ov-base", "source-layer": "water", layout: vis,
+      filter: ["==", ["geometry-type"], "LineString"],
+      paint: { "line-color": "#3b82f6", "line-width": ["interpolate", ["linear"], ["zoom"], 12, 1, 18, 3] },
+    });
+  }
+  if (camadasBld.includes("building")) {
+    add({
+      id: "ov-buildings", type: "fill", source: "ov-bld", "source-layer": "building", layout: vis,
+      paint: { "fill-color": "#f0a04b", "fill-opacity": 0.65, "fill-outline-color": "#a05a10" },
+    });
+  }
+}
+
+function aplicarVisibilidadeOverture(map: maplibregl.Map, visivel: boolean) {
+  const vis: "visible" | "none" = visivel ? "visible" : "none";
+  for (const id of OV_LYRS) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", vis);
+}
+
+function contarOverture(map: maplibregl.Map): OvertureStats {
+  const q = (id: string, filter?: maplibregl.FilterSpecification) =>
+    map.getLayer(id) ? map.queryRenderedFeatures(undefined, { layers: [id], filter }) : [];
+  const ids = (fs: maplibregl.MapGeoJSONFeature[]) => new Set(fs.map((f) => f.id ?? JSON.stringify(f.properties) + JSON.stringify(f.geometry).length)).size;
+  const lc = q("ov-landcover");
+  const veg = lc.filter((f) => ["forest", "shrub", "mangrove"].includes(String(f.properties?.subtype)));
+  const brejo = lc.filter((f) => String(f.properties?.subtype) === "wetland");
+  return {
+    construcoes: ids(q("ov-buildings")),
+    agua: ids(q("ov-water")) + ids(q("ov-water-line")),
+    vegetacao: ids(veg),
+    brejo: ids(brejo),
+    camadas: [...OV_LAYERS_USADOS.base, ...OV_LAYERS_USADOS.bld],
+    erro: map.getSource("ov-base") ? undefined : "camada ainda não carregada (rede bloqueada?)",
+  };
 }
 
 /** Liga ou desliga as camadas vetoriais OSM. */

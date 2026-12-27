@@ -1,6 +1,6 @@
 import { BUILD } from "./config";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MapCanvas, type Modo, type EstiloBase, type MapAlvo } from "./map/MapCanvas";
+import { MapCanvas, type Modo, type EstiloBase, type MapAlvo, type OvertureStats } from "./map/MapCanvas";
 import { BarraFerramentas } from "./ui/BarraFerramentas";
 import { SplashScreen } from "./ui/SplashScreen";
 import { PainelPonto } from "./ui/PainelPonto";
@@ -177,6 +177,8 @@ export function App() {
   const [, setBdgdCarregado] = useState(false); // (sem uso: a prancha não depende mais da BDGD)
   const [estiloBase, setEstiloBase] = useState<EstiloBase>("satellite");
   const [mostrarOsm, setMostrarOsm] = useState(false);
+  const [mostrarOverture, setMostrarOverture] = useState(false);
+  const [statsOverture, setStatsOverture] = useState<OvertureStats | null>(null);
   const [voarPara, setVoarPara] = useState<MapAlvo | null>(null);
   const [trafosData, setTrafosData] = useState<FeatureCollection | null>(null);
   const [capturarContextoBdgdTrigger, setCapturarContextoBdgdTrigger] = useState(0);
@@ -1618,6 +1620,22 @@ export function App() {
         onDragLeave={() => setArrastando(false)}
         onDrop={aoSoltar}
       >
+        {mostrarOverture && statsOverture && (
+          <div className="overture-stats" role="status">
+            <strong>Overture — nesta tela</strong>
+            {statsOverture.erro ? (
+              <span>{statsOverture.erro}</span>
+            ) : (
+              <>
+                <span>🏠 {statsOverture.construcoes} construções</span>
+                <span>💧 {statsOverture.agua} água (rio/lago)</span>
+                <span>🌳 {statsOverture.vegetacao} mata/arbustos</span>
+                <span>🌾 {statsOverture.brejo} brejo</span>
+              </>
+            )}
+            <small>Dá zoom ~16 para ver o detalhe. Fonte: Overture Maps</small>
+          </div>
+        )}
         {projeto && levantamento && (
           <div className="faixa-levantamento">
             <span>Levantamento de campo — somente leitura</span>
@@ -1674,6 +1692,8 @@ export function App() {
           onAreaBdgdCapturada={onAreaBdgdCapturada}
           estiloBase={estiloBase}
           mostrarOsm={mostrarOsm}
+          mostrarOverture={mostrarOverture}
+          onOvertureStats={setStatsOverture}
           voarPara={voarPara}
           kmlRedeGeojson={kmlRedeGeojson}
           kmlRedeVisivel={kmlRedeVisivel}
@@ -2188,6 +2208,14 @@ export function App() {
           >
             <span className="tv-icon">🌿</span>
             <span className="tv-label">OSM</span>
+          </button>
+          <button
+            className={`tv-btn${mostrarOverture ? " active" : ""}`}
+            onClick={() => setMostrarOverture((v) => !v)}
+            title="Overture Maps (teste): edificações, água e cobertura do solo — vetor aberto"
+          >
+            <span className="tv-icon">🏠</span>
+            <span className="tv-label">Overt.</span>
           </button>
 
           {projeto && (
