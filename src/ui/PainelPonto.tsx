@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { DadosTransformador, EquipamentoPosto, LatLng, Ponto, TipoPonto } from "../domain/model";
 import { ehTipoExistente, ehTipoPadrao, ehTipoTrafo, rotuloTipo } from "../domain/model";
 import { PainelPadrao } from "./PainelPadrao";
+import type { TabelasDemanda } from "../domain/demanda";
 import type { VerificacaoPadrao } from "../domain/padrao";
 import type { PatchPonto } from "../domain/edicao";
 import {
@@ -73,6 +74,8 @@ interface Props {
   destravado?: boolean;
   /** Padrão de entrada: distância ao trafo mais próximo × limite do pacote. */
   verificacaoPadrao?: VerificacaoPadrao;
+  /** Tabelas de demanda do pacote (calculadora do padrão de entrada). */
+  tabelasDemanda?: TabelasDemanda;
   /** Este ponto está no modo "mover" (arraste habilitado no mapa). */
   movendo?: boolean;
   onEditar: (patch: PatchPonto) => void;
@@ -103,6 +106,7 @@ export function PainelPonto({
   destravado,
   movendo,
   verificacaoPadrao,
+  tabelasDemanda,
   onEditar,
   onMover,
   onMoverNoMapa,
@@ -373,7 +377,7 @@ export function PainelPonto({
         </div>
       </div>
 
-      {padrao && <PainelPadrao ponto={ponto} verificacao={verificacaoPadrao} onEditar={onEditar} />}
+      {padrao && <PainelPadrao ponto={ponto} verificacao={verificacaoPadrao} tabelas={tabelasDemanda} onEditar={onEditar} />}
 
       {!existente && !padrao && (
         <>

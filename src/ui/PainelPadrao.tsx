@@ -1,19 +1,24 @@
 import type { DadosPadraoEntrada, Ponto } from "../domain/model";
 import type { PatchPonto } from "../domain/edicao";
 import type { VerificacaoPadrao } from "../domain/padrao";
+import type { TabelasDemanda } from "../domain/demanda";
+import { InfoCategoria, PainelCargas } from "./PainelCargas";
 
 /**
  * Dados da solicitação / padrão de entrada do cliente.
- * Campos livres nesta etapa; o cálculo (demanda → categoria → kVA do trafo)
- * entra na próxima, a partir da lista de cargas e das tabelas do pacote da concessionária.
+ * Campos livres + calculadora de carga/demanda/categoria (lista de cargas × tabelas do pacote da concessionária).
+ * Os campos continuam editáveis à mão (o cálculo só preenche quando o projetista clica em “Usar”).
  */
 export function PainelPadrao({
   ponto,
   verificacao,
+  tabelas,
   onEditar,
 }: {
   ponto: Ponto;
   verificacao?: VerificacaoPadrao;
+  /** Tabelas de demanda/categorias do pacote da concessionária (ausente = sem calculadora). */
+  tabelas?: TabelasDemanda;
   onEditar: (patch: PatchPonto) => void;
 }) {
   const d: DadosPadraoEntrada = ponto.padrao ?? {};
@@ -32,6 +37,7 @@ export function PainelPadrao({
     <label className="campo">
       <span>{rotulo}</span>
       <input
+        key={String(d[chave] ?? "")}
         type="text"
         placeholder={dica}
         defaultValue={d[chave] ?? ""}
@@ -44,6 +50,7 @@ export function PainelPadrao({
     <label className="campo campo-mini">
       <span>{rotulo}</span>
       <input
+        key={String(d[chave] ?? "")}
         type="text"
         inputMode="decimal"
         defaultValue={d[chave] ?? ""}
@@ -90,6 +97,22 @@ export function PainelPadrao({
           onKeyDown={enterBlur}
         />
       </label>
+
+      {tabelas && (
+        <>
+          <PainelCargas
+            key={ponto.id}
+            padrao={d}
+            tabelas={tabelas}
+            onGravarCargas={(cargas) => gravar({ cargas })}
+            onAplicar={(parcial) => gravar(parcial)}
+          />
+          {(() => {
+            const cat = tabelas.categorias.find((k) => k.id === d.categoria);
+            return cat ? <InfoCategoria cat={cat} /> : null;
+          })()}
+        </>
+      )}
 
       <div className="painel-sub">Transformador × padrão</div>
       {!verificacao || verificacao.ok === null ? (

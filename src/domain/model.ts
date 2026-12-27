@@ -351,6 +351,66 @@ export interface DadosPadraoEntrada {
   disjuntorA?: number;
   /** Tipo do padrão: poste, mureta, fachada, pontalete… */
   tipoPadrao?: string;
+  /**
+   * Lista de cargas do cliente (insumo do cálculo de carga instalada / demanda / categoria).
+   * Opcional e aditivo: o app ignora; a web preserva.
+   */
+  cargas?: CargasPadrao;
+}
+
+/** Tipos de carga do cliente (DIS-NOR-030 Rev. 07, itens 6.26 e 6.27). */
+export type TipoCarga =
+  | "chuveiro" | "torneira" | "ferro" | "aquecedorPassagem" // b
+  | "boiler" // c
+  | "secadora" | "lavarRoupas" | "lavaLouca" | "microondas" | "fornoEletrico" // d
+  | "fogaoEletrico" // e
+  | "arCondicionado" // f
+  | "motor" // g
+  | "equipEspecial" // h
+  | "bomba" // i (bombas e hidromassagem)
+  | "veiculoEletrico" // j
+  | "outro"; // demais aparelhos ≥ 1.000 W (FD 1, FP 1)
+
+export interface ItemCarga {
+  id: string;
+  tipo: TipoCarga;
+  qtd: number;
+  /** Potência unitária de placa/catálogo (W). Ausente = valor padrão da norma. */
+  potW?: number;
+  /** Condicionador de ar: capacidade (BTU/h) para consulta na Tabela 11. */
+  btu?: number;
+  /** Motor: potência nominal (cv). */
+  cv?: number;
+  /** Motor: trifásico (Tabela 19) ou monofásico (Tabela 18). */
+  trifasico?: boolean;
+  /** Fator de potência informado (equipamento especial / VE / outros). */
+  fp?: number;
+  descricao?: string;
+}
+
+export interface CargasPadrao {
+  uso?: "residencial" | "comercial" | "industrial";
+  /** Residencial: área construída (m²) → tomadas mínimas (Tabela 5). */
+  areaM2?: number;
+  /** Residencial: nº de cômodos/corredores (1 ponto de luz de 100 W cada). */
+  comodos?: number;
+  /** Residencial: nº de tomadas declarado (prevalece se maior que o mínimo da Tabela 5; obrigatório > 250 m²). */
+  tomadasDeclaradas?: number;
+  /** Não residencial: iluminação declarada (W) por tipo de lâmpada. */
+  ilumIncW?: number;
+  ilumFluorW?: number;
+  ilumLedW?: number;
+  /** Não residencial: tomadas de uso geral declaradas (W). */
+  tomadasW?: number;
+  /** Não residencial: tipo de ocupação para o fator de demanda da Tabela 22. */
+  categoriaT22?: string;
+  /** Ar-condicionado em unidade central (FD = 1,00). */
+  arCentral?: boolean;
+  /** Estações de recarga coletivas (FD = 1,00). */
+  veColetivo?: boolean;
+  /** Cliente rural em região específica da Elektro (habilita B0/B3/B4). */
+  rural?: boolean;
+  itens?: ItemCarga[];
 }
 
 /**

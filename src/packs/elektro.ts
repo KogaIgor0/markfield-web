@@ -1,4 +1,6 @@
 import { ehTipoTrafo, type TipoPonto } from "../domain/model";
+import type { TabelasDemanda } from "../domain/demanda";
+import { DEMANDA_ELEKTRO } from "./elektroDemanda";
 
 /**
  * Domain Pack — Neoenergia Elektro (SP). Fonte única de TODOS os valores
@@ -102,6 +104,8 @@ export interface SufixoDef {
 export interface PackConcessionaria {
   id: string;
   nome: string;
+  /** Tabelas de carga instalada / demanda / categorias do padrão de entrada (DIS-NOR-030 no caso da Elektro). */
+  demanda?: TabelasDemanda;
   /** Unidade do DXF gerado. "m" = coordenadas UTM em metros (georreferenciado). */
   unidade: "m";
 
@@ -232,6 +236,7 @@ export interface PackConcessionaria {
 // ─── PACK_ELEKTRO ────────────────────────────────────────────────────────────
 
 export const PACK_ELEKTRO: PackConcessionaria = {
+  demanda: DEMANDA_ELEKTRO,
   id: "neoenergia-elektro-sp",
   nome: "Neoenergia Elektro (SP)",
   unidade: "m",

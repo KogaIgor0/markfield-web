@@ -2027,6 +2027,7 @@ export function App() {
                 ? verificarPadrao(projeto, selecionado, PACK_ELEKTRO.normas.distMaxTrafoPadraoM)
                 : undefined
             }
+            tabelasDemanda={PACK_ELEKTRO.demanda}
             papel={posteModelado?.papel}
             deflexaoGraus={posteModelado?.deflexaoGraus}
             estrutura={estruturaSel}

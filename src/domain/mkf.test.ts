@@ -202,3 +202,24 @@ describe("padrão de entrada no .mkf", () => {
     expect(lido.padrao).toEqual({ solicitacao: "123/2026", categoria: "B2", demandaKva: 8.5, fases: 2 });
   });
 });
+
+describe("padrão de entrada — lista de cargas no .mkf", () => {
+  it("preserva padrao.cargas no round-trip", () => {
+    const projeto = projetoVazio("t");
+    const pt: Ponto = {
+      id: novoId("pt"),
+      tipo: "padraoEntrada",
+      wgs84: { lat: -20, lng: -49 },
+      origem: "web",
+      padrao: {
+        categoria: "T2",
+        cargas: { uso: "residencial", areaM2: 180, comodos: 12, itens: [{ id: "i1", tipo: "motor", qtd: 2, cv: 1, trifasico: true }] },
+      },
+    };
+    projeto.pontos.push(pt);
+    const { manifestJson, projetoJson } = serializarMkf(montarMkf(projeto, "teste"));
+    const q = lerMkf(manifestJson, projetoJson).projeto.pontos[0];
+    expect(q.padrao?.cargas?.areaM2).toBe(180);
+    expect(q.padrao?.cargas?.itens?.[0]).toEqual({ id: "i1", tipo: "motor", qtd: 2, cv: 1, trifasico: true });
+  });
+});
