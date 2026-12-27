@@ -30,6 +30,7 @@ import {
 } from "../domain/prancha";
 import type { AreaBdgd } from "../domain/model";
 import { svgParaDxf } from "../io/svgParaDxf";
+import { buscarDossel } from "../map/dossel";
 import { buscarOverture, type FeicoesOverture, type Par, type PoligonoOv } from "../map/overtureTiles";
 import { L_TRACO, SIMBOLOS, simboloDoTipo, type NomeSimbolo } from "../domain/simbologia";
 
@@ -145,6 +146,11 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
   const [mostrarOverture, setMostrarOverture] = useState(false);
   const [feicoesOv, setFeicoesOv] = useState<FeicoesOverture | null>(null);
   const [carregandoOv, setCarregandoOv] = useState(false);
+  // Árvores/capões (dossel 1 m, Meta/WRI) — camada MF_ARVORES
+  const [mostrarArvores, setMostrarArvores] = useState(false);
+  const [limiarArvore, setLimiarArvore] = useState(3);
+  const [arvoresDoss, setArvoresDoss] = useState<{ arvores: PoligonoOv[]; diag: string[]; ok: boolean } | null>(null);
+  const [carregandoArv, setCarregandoArv] = useState(false);
   /** Índice da célula atual na grade de pranchas múltiplas (null = folha única). */
   const [celulaIdx, setCelulaIdx] = useState<number | null>(null);
 
@@ -415,9 +421,20 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
     return () => { vivo = false; };
   }, [mostrarOverture, areaOv]);
 
+  useEffect(() => {
+    if (!mostrarArvores || !areaOv) return;
+    let vivo = true;
+    setCarregandoArv(true);
+    buscarDossel(areaOv, limiarArvore)
+      .then((r) => { if (vivo) setArvoresDoss(r); })
+      .catch((e) => { if (vivo) setArvoresDoss({ arvores: [], ok: false, diag: [`erro: ${(e as Error).message.slice(0, 80)}`] }); })
+      .finally(() => { if (vivo) setCarregandoArv(false); });
+    return () => { vivo = false; };
+  }, [mostrarArvores, areaOv, limiarArvore]);
+
   // Feições Overture projetadas na folha (mm) como caminhos SVG.
   const pathsOv = useMemo(() => {
-    if (!mostrarOverture || !feicoesOv) return null;
+    if (!(mostrarOverture && feicoesOv) && !(mostrarArvores && arvoresDoss)) return null;
     const xy = (c: Par) => {
       const [x, y] = toSvg({ lat: c[1], lng: c[0] });
       return `${x.toFixed(2)} ${y.toFixed(2)}`;
@@ -436,15 +453,16 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
       lista.filter((pl) => pl[0] && dentro(pl[0]))
         .map((pl) => pl.map((anel) => `M${anel.map(xy).join(" L")} Z`).join(" "))
         .join(" ");
-    const linhas = feicoesOv.aguaLinhas.filter((l) => dentro(l)).map((l) => `M${l.map(xy).join(" L")}`).join(" ");
+    const ov = mostrarOverture ? feicoesOv : null;
     return {
-      construcoes: polis(feicoesOv.construcoes),
-      agua: polis(feicoesOv.agua),
-      aguaLinhas: linhas,
-      vegetacao: polis(feicoesOv.vegetacao),
-      brejo: polis(feicoesOv.brejo),
+      construcoes: ov ? polis(ov.construcoes) : "",
+      agua: ov ? polis(ov.agua) : "",
+      aguaLinhas: ov ? ov.aguaLinhas.filter((l) => dentro(l)).map((l) => `M${l.map(xy).join(" L")}`).join(" ") : "",
+      vegetacao: ov ? polis(ov.vegetacao) : "",
+      brejo: ov ? polis(ov.brejo) : "",
+      arvores: mostrarArvores && arvoresDoss ? polis(arvoresDoss.arvores) : "",
     };
-  }, [mostrarOverture, feicoesOv, toSvg, desenho]);
+  }, [mostrarOverture, feicoesOv, mostrarArvores, arvoresDoss, toSvg, desenho]);
 
   // O DXF é gerado a partir do PRÓPRIO SVG exibido (cópia fiel da prancha na tela / PDF).
   const baixarDxf = () => {
@@ -708,6 +726,23 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
             <span title="Parte dos tiles Overture não carregou (rede/CORS)" style={{ color: "#c0392b" }}> ⚠</span>
           )}
         </label>
+        <label className="prancha-chk" title="Árvores e capões a partir do mapa de altura de dossel (Meta/WRI, ~1 m) — camada MF_ARVORES no DXF">
+          <input type="checkbox" checked={mostrarArvores} onChange={(e) => setMostrarArvores(e.target.checked)} />
+          🌳 Árvores{mostrarArvores && carregandoArv ? "…" : ""}
+        </label>
+        {mostrarArvores && (
+          <select value={limiarArvore} onChange={(e) => setLimiarArvore(Number(e.target.value))} title="Altura mínima considerada árvore">
+            <option value={2}>≥ 2 m</option>
+            <option value={3}>≥ 3 m</option>
+            <option value={5}>≥ 5 m</option>
+            <option value={8}>≥ 8 m</option>
+          </select>
+        )}
+        {mostrarArvores && !carregandoArv && arvoresDoss && (
+          <span style={{ fontSize: 11, color: arvoresDoss.ok ? "#2e7d32" : "#c0392b" }} title={arvoresDoss.diag.join("\n")}>
+            {arvoresDoss.ok ? `${arvoresDoss.arvores.length} copas` : "sem dados ⚠"}
+          </span>
+        )}
         {/* Navegação multi-prancha */}
         {celulas && pagCalc === null && (
           <>
@@ -817,6 +852,10 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
             {/* Overture (vetor) — cada tipo em camada própria no DXF; o preenchimento fica fora do DXF */}
             {pathsOv && (
               <g>
+                {pathsOv.arvores && (<>
+                  <path data-sem-dxf d={pathsOv.arvores} fill="#1f7a3a" fillOpacity={0.35} fillRule="evenodd" stroke="none" />
+                  <path data-camada="MF_ARVORES" d={pathsOv.arvores} fill="none" stroke="#14532d" strokeWidth={0.12} />
+                </>)}
                 {pathsOv.vegetacao && (<>
                   <path data-sem-dxf d={pathsOv.vegetacao} fill="#2e8b4a" fillOpacity={0.28} fillRule="evenodd" stroke="none" />
                   <path data-camada="MF_VEGETACAO" d={pathsOv.vegetacao} fill="none" stroke="#1f6b3a" strokeWidth={0.15} strokeDasharray="1.2 0.6" />
