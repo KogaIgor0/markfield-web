@@ -516,6 +516,13 @@ export interface DadosCerca {
   texto?: string;
 }
 
+/** Marca sobre a cerca: seccionamento (elo isolante) ou aterramento. `pos` fica SOBRE a linha. */
+export interface MarcaCerca {
+  id: string;
+  tipo: "seccionamento" | "aterramento";
+  pos: LatLng;
+}
+
 export interface LinhaLivre {
   id: string;
   caminho: LatLng[];
@@ -524,6 +531,8 @@ export interface LinhaLivre {
   origem: Origem;
   /** Dados da cerca (só quando `estilo === "cerca"`). */
   cerca?: DadosCerca;
+  /** Seccionamentos e aterramentos marcados sobre a cerca (só do web; o app preserva). */
+  marcas?: MarcaCerca[];
 }
 
 /**

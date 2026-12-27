@@ -64,3 +64,21 @@ describe("cerca: texto e marcas ×", () => {
     expect(Math.abs(t.ang)).toBeLessThanOrEqual(90);
   });
 });
+
+import { adicionarMarcaCerca, removerMarcaCerca, projetarNaLinha } from "./linhas";
+describe("marcas da cerca", () => {
+  it("encaixa o clique na linha e permite remover", () => {
+    const base = adicionarLinhaLivre(projetoVazio("t"), [{ lat: -20, lng: -49 }, { lat: -20, lng: -48.999 }], "cerca")!;
+    // clique ~10 m ao norte do meio da linha
+    const clique = { lat: -20 + 10 / 111320, lng: -48.9995 };
+    const pr = projetarNaLinha(base.projeto.linhasLivres[0].caminho, clique)!;
+    expect(pr.distM).toBeGreaterThan(9);
+    expect(pr.pos.lat).toBeCloseTo(-20, 6); // caiu SOBRE a linha
+    const p1 = adicionarMarcaCerca(base.projeto, base.id, "seccionamento", clique);
+    const m = p1.linhasLivres[0].marcas!;
+    expect(m).toHaveLength(1);
+    expect(m[0].tipo).toBe("seccionamento");
+    const p2 = removerMarcaCerca(p1, base.id, m[0].id);
+    expect(p2.linhasLivres[0].marcas).toBeUndefined();
+  });
+});

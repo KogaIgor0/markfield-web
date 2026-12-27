@@ -457,7 +457,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
   const linhasMm = useMemo(() => {
     if (!mostrarLinhas) return [];
     const m = 15;
-    const saida: { id: string; estilo: (typeof ESTILOS_LINHA_PRANCHA)[number]; pts: [number, number][]; rotulo: string }[] = [];
+    const saida: { id: string; estilo: (typeof ESTILOS_LINHA_PRANCHA)[number]; pts: [number, number][]; rotulo: string; marcas: { tipo: "seccionamento" | "aterramento"; x: number; y: number; ang: number }[] }[] = [];
     for (const l of projeto.linhasLivres) {
       const est = l.estilo ?? "continua";
       if (!ESTILOS_LINHA_PRANCHA.includes(est)) continue;
@@ -465,7 +465,20 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
       const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
       if (Math.max(...xs) < desenho.x - m || Math.min(...xs) > desenho.x + desenho.w + m) continue;
       if (Math.max(...ys) < desenho.y - m || Math.min(...ys) > desenho.y + desenho.h + m) continue;
-      saida.push({ id: l.id, estilo: est, pts, rotulo: est === "cerca" ? rotuloCerca(l.cerca) : "" });
+      // Marcas (seccionamento/aterramento): posição em mm + ângulo do trecho mais próximo.
+      const marcas = est !== "cerca" ? [] : (l.marcas ?? []).map((mc) => {
+        const [mx, my] = toSvg(mc.pos) as [number, number];
+        let melhor = { d: Infinity, ang: 0 };
+        for (let i = 0; i + 1 < pts.length; i++) {
+          const [ax, ay] = pts[i], [bx, by] = pts[i + 1];
+          const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+          const t = l2 < 1e-9 ? 0 : Math.max(0, Math.min(1, ((mx - ax) * dx + (my - ay) * dy) / l2));
+          const d = Math.hypot(ax + t * dx - mx, ay + t * dy - my);
+          if (d < melhor.d) melhor = { d, ang: (Math.atan2(dy, dx) * 180) / Math.PI };
+        }
+        return { tipo: mc.tipo, x: mx, y: my, ang: melhor.ang };
+      });
+      saida.push({ id: l.id, estilo: est, pts, rotulo: est === "cerca" ? rotuloCerca(l.cerca) : "", marcas });
     }
     return saida;
   }, [mostrarLinhas, projeto.linhasLivres, toSvg, desenho]);
@@ -894,6 +907,26 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
               return (
                 <g key={`ln-${l.id}`} data-camada={info.camadaDxf}>
                   <SimboloLinhaLivre estilo={l.estilo} d={d} marcas={l.estilo === "cerca" ? marcasXAoLongo(l.pts) : ""} />
+                  {l.marcas.map((m, i) =>
+                    m.tipo === "seccionamento" ? (
+                      <g key={`sc-${i}`} data-camada="MF_CERCA_SECCIONAMENTO" transform={`translate(${m.x.toFixed(2)} ${m.y.toFixed(2)}) rotate(${m.ang.toFixed(2)}) scale(1.6)`}>
+                        <rect x={-2.3} y={-0.95} width={4.6} height={1.9} rx={0.95} fill="#fff" stroke="#000" strokeWidth={0.25} />
+                        <circle cx={-1.35} cy={0} r={0.62} fill="#fff" stroke="#000" strokeWidth={0.25} />
+                        <circle cx={1.35} cy={0} r={0.62} fill="#fff" stroke="#000" strokeWidth={0.25} />
+                        <circle cx={-1.35} cy={0} r={0.1} fill="none" stroke="#000" strokeWidth={0.3} />
+                        <circle cx={1.35} cy={0} r={0.1} fill="none" stroke="#000" strokeWidth={0.3} />
+                      </g>
+                    ) : (
+                      <g key={`at-${i}`} data-camada="MF_CERCA_ATERRAMENTO">
+                        <SimboloSvg
+                          nome="ATERRAMENTO_INSTALAR"
+                          x={m.x + Math.cos(((m.ang - 90) * Math.PI) / 180) * L_TRACO * 1.1}
+                          y={m.y + Math.sin(((m.ang - 90) * Math.PI) / 180) * L_TRACO * 1.1}
+                          e={1.1} sw={0.25} rot={m.ang - 90}
+                        />
+                      </g>
+                    ),
+                  )}
                   {l.rotulo && (() => {
                     const t = posicaoTextoLinha(l.pts);
                     return t ? (
@@ -1672,6 +1705,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
             barraMm={barraMm}
             materiais={materiais}
             linhasLegenda={estilosLinhaUsados}
+            temSecc={linhasMm.some((l) => l.marcas.some((m) => m.tipo === "seccionamento"))}
           />
 
           {/* --- Carimbo (provisório) --- */}
@@ -1699,6 +1733,7 @@ function PainelDireito({
   materiais,
   alturaPlanta,
   linhasLegenda,
+  temSecc,
 }: {
   x: number;
   y: number;
@@ -1709,8 +1744,9 @@ function PainelDireito({
   materiais: ResumoMateriais | null;
   alturaPlanta: number;
   linhasLegenda: (typeof ESTILOS_LINHA_PRANCHA)[number][];
+  temSecc?: boolean;
 }) {
-  const extra = linhasLegenda.length * 5; // linhas extras na legenda empurram a norma e os materiais
+  const extra = (linhasLegenda.length + (temSecc ? 1 : 0)) * 5; // linhas extras na legenda empurram a norma e os materiais
   const bx = x + 24; // início da barra de escala (à direita do Norte)
   const nx = x + 11; // eixo do Norte
   // A planta de situação (se houver) fica entre Norte/escala e a simbologia.
@@ -1794,6 +1830,17 @@ function PainelDireito({
             </g>
           </SimbLinha>
         ))}
+      {temSecc && (
+        <SimbLinha dy={79 + linhasLegenda.length * 5} label="Seccionamento de cerca">
+          <g transform="translate(1.2, -0.8)">
+            <rect x={-2.3} y={-0.95} width={4.6} height={1.9} rx={0.95} fill="#fff" stroke="#000" strokeWidth={0.25} />
+            <circle cx={-1.35} cy={0} r={0.62} fill="#fff" stroke="#000" strokeWidth={0.25} />
+            <circle cx={1.35} cy={0} r={0.62} fill="#fff" stroke="#000" strokeWidth={0.25} />
+            <circle cx={-1.35} cy={0} r={0.1} fill="none" stroke="#000" strokeWidth={0.3} />
+            <circle cx={1.35} cy={0} r={0.1} fill="none" stroke="#000" strokeWidth={0.3} />
+          </g>
+        </SimbLinha>
+      )}
       </g>
       <text x={x + 3} y={by + 95 + extra} fontSize={1.8} fill="#888">
         DIS-NOR-012 rev.08 · Anexo VIII

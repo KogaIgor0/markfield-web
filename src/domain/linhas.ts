@@ -1,4 +1,4 @@
-import type { DadosCerca, EstiloLinha, LatLng, LinhaLivre, Projeto } from "./model";
+import type { DadosCerca, EstiloLinha, LatLng, LinhaLivre, MarcaCerca, Projeto } from "./model";
 import { novoId } from "./ids";
 import { distanciaM } from "./vaos";
 
@@ -71,6 +71,7 @@ export interface PatchLinha {
   observacao?: string;
   caminho?: LatLng[];
   cerca?: DadosCerca;
+  marcas?: MarcaCerca[];
 }
 
 export function editarLinhaLivre(projeto: Projeto, id: string, patch: PatchLinha): Projeto {
@@ -152,7 +153,7 @@ export function marcasXAoLongo(pts: [number, number][], passo = 3.5, meia = 0.65
 }
 
 /** Posição e ângulo (graus, legível — nunca de cabeça para baixo) para um texto ao longo da linha: meio do trecho mais longo. */
-export function posicaoTextoLinha(pts: [number, number][], afastamento = 1.7): { x: number; y: number; ang: number } | null {
+export function posicaoTextoLinha(pts: [number, number][], afastamento = 2.1): { x: number; y: number; ang: number } | null {
   let melhor = -1, len = 0;
   for (let i = 0; i + 1 < pts.length; i++) {
     const l = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
@@ -166,6 +167,53 @@ export function posicaoTextoLinha(pts: [number, number][], afastamento = 1.7): {
   const r = (ang * Math.PI) / 180;
   // normal "para cima" no papel (y cresce para baixo): (sin, -cos)
   return { x: (x0 + x1) / 2 + Math.sin(r) * afastamento, y: (y0 + y1) / 2 - Math.cos(r) * afastamento, ang };
+}
+
+/**
+ * Ponto da polilinha mais próximo de `p` (projeção ortogonal em plano local, em metros).
+ * Devolve o ponto sobre a linha e a distância do clique.
+ */
+export function projetarNaLinha(caminho: LatLng[], p: LatLng): { pos: LatLng; distM: number } | null {
+  if (caminho.length < 2) return null;
+  const kLat = 111320;
+  const kLng = 111320 * Math.cos((p.lat * Math.PI) / 180);
+  const xy = (c: LatLng) => [(c.lng - p.lng) * kLng, (c.lat - p.lat) * kLat] as const;
+  let melhor: { pos: LatLng; distM: number } | null = null;
+  for (let i = 0; i + 1 < caminho.length; i++) {
+    const [ax, ay] = xy(caminho[i]);
+    const [bx, by] = xy(caminho[i + 1]);
+    const dx = bx - ax, dy = by - ay;
+    const l2 = dx * dx + dy * dy;
+    const t = l2 < 1e-9 ? 0 : Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2));
+    const qx = ax + t * dx, qy = ay + t * dy;
+    const d = Math.hypot(qx, qy);
+    if (!melhor || d < melhor.distM) {
+      melhor = { pos: { lat: p.lat + qy / kLat, lng: p.lng + qx / kLng }, distM: d };
+    }
+  }
+  return melhor;
+}
+
+/** Marca a cerca com seccionamento/aterramento no ponto da linha mais próximo do clique. */
+export function adicionarMarcaCerca(
+  projeto: Projeto,
+  linhaId: string,
+  tipo: MarcaCerca["tipo"],
+  clique: LatLng,
+): Projeto {
+  const l = acharLinha(projeto, linhaId);
+  if (!l) return projeto;
+  const pr = projetarNaLinha(l.caminho, clique);
+  if (!pr) return projeto;
+  const marca: MarcaCerca = { id: novoId("mc"), tipo, pos: pr.pos };
+  return editarLinhaLivre(projeto, linhaId, { marcas: [...(l.marcas ?? []), marca] });
+}
+
+export function removerMarcaCerca(projeto: Projeto, linhaId: string, marcaId: string): Projeto {
+  const l = acharLinha(projeto, linhaId);
+  if (!l) return projeto;
+  const marcas = (l.marcas ?? []).filter((m) => m.id !== marcaId);
+  return editarLinhaLivre(projeto, linhaId, { marcas: marcas.length ? marcas : undefined });
 }
 
 /** Estilos de linha livre que a prancha desenha (a "rede" solta do app não — vira trecho). */

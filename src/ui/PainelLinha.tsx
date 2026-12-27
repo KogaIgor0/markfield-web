@@ -5,11 +5,15 @@ import { ESTILOS_LINHA, comprimentoLinhaM, rotuloCerca } from "../domain/linhas"
 interface Props {
   linha: LinhaLivre;
   onEditar: (patch: { estilo?: EstiloLinha; observacao?: string; cerca?: DadosCerca }) => void;
+  /** Marcando no mapa: o próximo clique coloca esse símbolo sobre a cerca. */
+  marcando?: "seccionamento" | "aterramento" | null;
+  onMarcar?: (tipo: "seccionamento" | "aterramento" | null) => void;
+  onRemoverMarca?: (id: string) => void;
   onExcluir: () => void;
   onFechar: () => void;
 }
 
-export function PainelLinha({ linha, onEditar, onExcluir, onFechar }: Props) {
+export function PainelLinha({ linha, marcando, onMarcar, onRemoverMarca, onEditar, onExcluir, onFechar }: Props) {
   const comp = comprimentoLinhaM(linha.caminho);
   const c: DadosCerca = linha.cerca ?? {};
   const gravarCerca = (p: Partial<DadosCerca>) => {
@@ -98,6 +102,33 @@ export function PainelLinha({ linha, onEditar, onExcluir, onFechar }: Props) {
           <div className="estr-desc" data-testid="cerca-rotulo">
             Na prancha: <strong>{rotuloCerca(c) || "(sem texto)"}</strong>
           </div>
+        </div>
+      )}
+
+      {linha.estilo === "cerca" && (
+        <div className="painel-padrao">
+          <div className="painel-sub">Seccionamento e aterramento</div>
+          <div className="coord-linha">
+            <button
+              className={`btn-fonte${marcando === "seccionamento" ? " ativa" : ""}`}
+              onClick={() => onMarcar?.(marcando === "seccionamento" ? null : "seccionamento")}
+            >
+              {marcando === "seccionamento" ? "Clique na cerca… (Esc)" : "+ Seccionamento"}
+            </button>
+            <button
+              className={`btn-fonte${marcando === "aterramento" ? " ativa" : ""}`}
+              onClick={() => onMarcar?.(marcando === "aterramento" ? null : "aterramento")}
+            >
+              {marcando === "aterramento" ? "Clique na cerca… (Esc)" : "+ Aterramento"}
+            </button>
+          </div>
+          {(linha.marcas ?? []).map((m, i) => (
+            <div key={m.id} className="rede-linha">
+              <span>{m.tipo === "seccionamento" ? "Seccionamento" : "Aterramento"} {i + 1}</span>
+              <button className="btn-estai-x" title="Remover" onClick={() => onRemoverMarca?.(m.id)}>✕</button>
+            </div>
+          ))}
+          <div className="estr-desc">O clique é encaixado no ponto mais próximo desta cerca.</div>
         </div>
       )}
 

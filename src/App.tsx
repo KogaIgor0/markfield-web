@@ -8,7 +8,7 @@ import { verificarPadrao } from "./domain/padrao";
 import { PainelPonto } from "./ui/PainelPonto";
 import { PainelTrecho } from "./ui/PainelTrecho";
 import { PainelLinha } from "./ui/PainelLinha";
-import { ESTILOS_LINHA, acharLinha, adicionarLinhaLivre, editarLinhaLivre, infoEstiloLinha, removerLinhaLivre } from "./domain/linhas";
+import { ESTILOS_LINHA, acharLinha, adicionarMarcaCerca, removerMarcaCerca, adicionarLinhaLivre, editarLinhaLivre, infoEstiloLinha, removerLinhaLivre } from "./domain/linhas";
 import { importarKml, importarMkf, importarPacote, type RelatorioImport } from "./io/pacote";
 import { parseKmlRede } from "./io/kmlRede";
 import { mesclarProjetos, type RelatorioMerge } from "./domain/merge";
@@ -133,6 +133,7 @@ export function App() {
   const [selecionadoTrechoId, setSelecionadoTrechoId] = useState<string | null>(null);
   // Ferramenta Linha (cerca, caminho, córrego…)
   const [selecionadaLinhaId, setSelecionadaLinhaId] = useState<string | null>(null);
+  const [marcaCercaTipo, setMarcaCercaTipo] = useState<"seccionamento" | "aterramento" | null>(null);
   const [estiloLinhaNova, setEstiloLinhaNova] = useState<EstiloLinha>("cerca");
   const [rascunhoLinha, setRascunhoLinha] = useState<LatLng[]>([]);
   const [ligarDeId, setLigarDeId] = useState<string | null>(null);
@@ -1215,6 +1216,7 @@ export function App() {
         setSelecionadoId(null);
         setSelecionadoTrechoId(null);
         setSelecionadaLinhaId(null);
+        setMarcaCercaTipo(null);
         setRascunhoLinha([]);
         setModoSelecaoPrancha(false);
         setModoDesenharAreaBdgd(false);
@@ -1715,7 +1717,19 @@ export function App() {
           rascunhoLinha={rascunhoLinha}
           corRascunhoLinha={infoEstiloLinha(estiloLinhaNova).cor}
           selecionadaLinhaId={selecionadaLinhaId}
-          onSelecionarLinha={setSelecionadaLinhaId}
+          onSelecionarLinha={(id) => {
+            setSelecionadaLinhaId(id);
+            setMarcaCercaTipo(null);
+          }}
+          marcasCerca={(projeto?.linhasLivres ?? []).flatMap((l) =>
+            (l.marcas ?? []).map((m) => ({ id: m.id, tipo: m.tipo, lat: m.pos.lat, lng: m.pos.lng })),
+          )}
+          modoMarcaCerca={selecionadaLinha && projeto && !levantamento ? marcaCercaTipo : null}
+          onMarcaCerca={(c) => {
+            if (projeto && selecionadaLinha && marcaCercaTipo) {
+              atualizar(adicionarMarcaCerca(projeto, selecionadaLinha.id, marcaCercaTipo, c));
+            }
+          }}
           onLinhaPonto={aoPontoLinha}
           onLinhaConcluir={concluirLinha}
           ligarDeId={ligarDeId}
@@ -2068,12 +2082,15 @@ export function App() {
           <PainelLinha
             key={selecionadaLinha.id}
             linha={selecionadaLinha}
+            marcando={marcaCercaTipo}
+            onMarcar={setMarcaCercaTipo}
+            onRemoverMarca={(id) => atualizar(removerMarcaCerca(projeto, selecionadaLinha.id, id))}
             onEditar={(patch) => atualizar(editarLinhaLivre(projeto, selecionadaLinha.id, patch))}
             onExcluir={() => {
               atualizar(removerLinhaLivre(projeto, selecionadaLinha.id));
               setSelecionadaLinhaId(null);
             }}
-            onFechar={() => setSelecionadaLinhaId(null)}
+            onFechar={() => { setSelecionadaLinhaId(null); setMarcaCercaTipo(null); }}
           />
         )}
 

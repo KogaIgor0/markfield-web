@@ -132,6 +132,7 @@ const SRC = {
   guiaLinha: "mkf-guia-linha",
   guiaLabel: "mkf-guia-label",
   rascunho: "mkf-rascunho",
+  marcas: "mkf-marcas-cerca",
 } as const;
 const LYR = {
   linhas: "mkf-linhas",
@@ -156,6 +157,7 @@ const LYR = {
   linhasProposta: "mkf-linhas-proposta",
   rascunhoLinha: "mkf-rascunho-linha",
   rascunhoPts: "mkf-rascunho-pts",
+  marcas: "mkf-marcas-cerca",
 } as const;
 
 function esc(s: unknown): string {
@@ -218,6 +220,11 @@ interface MapCanvasProps {
   corRascunhoLinha?: string;
   /** Linha livre selecionada (destaque). */
   selecionadaLinhaId?: string | null;
+  /** Seccionamentos/aterramentos já marcados nas cercas (todas as linhas). */
+  marcasCerca?: { id: string; tipo: "seccionamento" | "aterramento"; lat: number; lng: number }[];
+  /** Quando definido, o próximo clique no mapa marca esse símbolo na cerca selecionada. */
+  modoMarcaCerca?: "seccionamento" | "aterramento" | null;
+  onMarcaCerca?: (clique: LatLng) => void;
   onSelecionarLinha?: (id: string | null) => void;
   onLinhaPonto?: (wgs84: LatLng) => void;
   onLinhaConcluir?: () => void;
@@ -458,6 +465,8 @@ export function MapCanvas(props: MapCanvasProps) {
     selecionadoId,
     selecionadoTrechoId,
     selecionadaLinhaId,
+    marcasCerca,
+    modoMarcaCerca,
     rascunhoLinha,
     corRascunhoLinha,
     modo,
@@ -690,7 +699,7 @@ export function MapCanvas(props: MapCanvasProps) {
     // Selecionar um trecho (só no modo selecionar).
     map.on("click", [LYR.linhas, LYR.linhasProposta], (e) => {
       if (propsRef.current.modoSelecaoPrancha || propsRef.current.modoDesenharAreaBdgd || propsRef.current.modoInserirExistente) return;
-      if (emModoLigar() || emModoAdicionar() || emModoInserir() || propsRef.current.modo === "linha") return;
+      if (emModoLigar() || emModoAdicionar() || emModoInserir() || propsRef.current.modo === "linha" || propsRef.current.modoMarcaCerca) return;
       const id = e.features?.[0]?.properties?.id as string | undefined;
       if (!id) return;
       if (e.features?.[0]?.properties?.kind === "livre") {
@@ -893,6 +902,10 @@ export function MapCanvas(props: MapCanvasProps) {
         });
         return;
       }
+      if (propsRef.current.modoMarcaCerca) {
+        propsRef.current.onMarcaCerca?.({ lat: e.lngLat.lat, lng: e.lngLat.lng });
+        return;
+      }
       const m = propsRef.current.modo;
       if (m === "medir") {
         propsRef.current.onMedirPonto?.({ lat: e.lngLat.lat, lng: e.lngLat.lng });
@@ -1002,6 +1015,26 @@ export function MapCanvas(props: MapCanvasProps) {
     if (!map) return;
     aplicarSelecaoTrecho(map, selecionadaLinhaId ?? selecionadoTrechoId ?? null);
   }, [selecionadoTrechoId, selecionadaLinhaId]);
+
+  // Marcas de cerca (seccionamento/aterramento) + cursor de mira enquanto marca.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !prontoRef.current) return;
+    const src = map.getSource(SRC.marcas) as maplibregl.GeoJSONSource | undefined;
+    src?.setData({
+      type: "FeatureCollection",
+      features: (marcasCerca ?? []).map((m) => ({
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [m.lng, m.lat] },
+        properties: { tipo: m.tipo },
+      })),
+    });
+  }, [marcasCerca, projeto]);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (modoMarcaCerca) map.getCanvas().style.cursor = "crosshair";
+  }, [modoMarcaCerca]);
 
   // Ferramenta Linha: rascunho (traçado em andamento) + zoom por clique duplo desligado no modo.
   useEffect(() => {
@@ -2486,6 +2519,7 @@ function desenharProjeto(
   map.addSource(SRC.pontos, { type: "geojson", data: pontosFc });
   map.addSource(SRC.preview, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
   map.addSource(SRC.rascunho, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+  map.addSource(SRC.marcas, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
   map.addSource(SRC.medicao, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
   map.addSource(SRC.estaiSim, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
   map.addSource(SRC.guiaLinha, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
@@ -2583,6 +2617,19 @@ function desenharProjeto(
     source: SRC.rascunho,
     filter: ["==", ["geometry-type"], "Point"],
     paint: { "circle-radius": 4, "circle-color": "#ffffff", "circle-stroke-width": 2, "circle-stroke-color": "#f44336" },
+  });
+
+  // Seccionamento (laranja) / aterramento (verde) marcados sobre a cerca.
+  map.addLayer({
+    id: LYR.marcas,
+    type: "circle",
+    source: SRC.marcas,
+    paint: {
+      "circle-radius": 6,
+      "circle-color": ["match", ["get", "tipo"], "seccionamento", "#f97316", "#16a34a"],
+      "circle-stroke-width": 2,
+      "circle-stroke-color": "#ffffff",
+    },
   });
 
   // Guia elástico de inserção: linha tracejada ciano do ref ao cursor.
