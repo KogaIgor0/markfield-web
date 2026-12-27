@@ -1,6 +1,8 @@
 import { useState } from "react";
 import type { DadosTransformador, EquipamentoPosto, LatLng, Ponto, TipoPonto } from "../domain/model";
-import { ehTipoExistente, ehTipoTrafo, rotuloTipo } from "../domain/model";
+import { ehTipoExistente, ehTipoPadrao, ehTipoTrafo, rotuloTipo } from "../domain/model";
+import { PainelPadrao } from "./PainelPadrao";
+import type { VerificacaoPadrao } from "../domain/padrao";
 import type { PatchPonto } from "../domain/edicao";
 import {
   CHFU_SPECS,
@@ -52,6 +54,7 @@ const TIPOS: { valor: TipoPonto; rotulo: string }[] = [
   { valor: "posteMadeira", rotulo: "Poste de madeira" },
   { valor: "transformadorExistente", rotulo: "Transformador existente" },
   { valor: "chaveFusivelExistente", rotulo: "Chave fusível existente" },
+  { valor: "padraoEntrada", rotulo: "Padrão de entrada" },
   { valor: "outro", rotulo: "Outro" },
 ];
 
@@ -68,6 +71,8 @@ interface Props {
   travado?: boolean;
   /** Ponto de campo com a coordenada temporariamente liberada (após confirmar). */
   destravado?: boolean;
+  /** Padrão de entrada: distância ao trafo mais próximo × limite do pacote. */
+  verificacaoPadrao?: VerificacaoPadrao;
   /** Este ponto está no modo "mover" (arraste habilitado no mapa). */
   movendo?: boolean;
   onEditar: (patch: PatchPonto) => void;
@@ -97,6 +102,7 @@ export function PainelPonto({
   travado,
   destravado,
   movendo,
+  verificacaoPadrao,
   onEditar,
   onMover,
   onMoverNoMapa,
@@ -109,6 +115,8 @@ export function PainelPonto({
   const utm = paraUtm(ponto.wgs84);
   // Rede existente: painel enxuto (descrição, posição do texto, coordenada) — não é projetada.
   const existente = ehTipoExistente(ponto.tipo);
+  // Padrão de entrada do cliente: sem número, sem rede, sem equipamentos (só dados da solicitação).
+  const padrao = ehTipoPadrao(ponto.tipo);
   // Coordenada bloqueada = ponto de campo ainda travado. Enquanto bloqueada,
   // não dá pra digitar coordenada nem entrar no modo mover.
   const bloqueado = Boolean(travado && !destravado);
@@ -161,7 +169,7 @@ export function PainelPonto({
   return (
     <aside className="painel">
       <div className="painel-topo">
-        <strong>{existente ? rotuloTipo(ponto.tipo) : ponto.numero ? `Ponto P${ponto.numero}` : "Ponto"}</strong>
+        <strong>{existente || padrao ? rotuloTipo(ponto.tipo) : ponto.numero ? `Ponto P${ponto.numero}` : "Ponto"}</strong>
         <button className="painel-x" onClick={onFechar} aria-label="Fechar">
           ×
         </button>
@@ -178,7 +186,7 @@ export function PainelPonto({
         </select>
       </label>
 
-      {!existente && (
+      {!existente && !padrao && (
       <label className="campo">
         <span>Número</span>
         <input
@@ -191,6 +199,7 @@ export function PainelPonto({
       )}
 
       {/* ── Operação: observação / retirada / reinstalação (DIS-NOR-012) ── */}
+      {!padrao && (<>
       <div className="painel-operacao">
         <div className="painel-sub">Operação</div>
 
@@ -269,6 +278,8 @@ export function PainelPonto({
           </>
         )}
       </div>
+
+      </>)}
 
       <div className="painel-coord">
         <div className="painel-sub">Coordenada</div>
@@ -362,7 +373,9 @@ export function PainelPonto({
         </div>
       </div>
 
-      {!existente && (
+      {padrao && <PainelPadrao ponto={ponto} verificacao={verificacaoPadrao} onEditar={onEditar} />}
+
+      {!existente && !padrao && (
         <>
       <div className="painel-rede">
         <div className="painel-sub">Rede</div>
@@ -624,12 +637,12 @@ export function PainelPonto({
       </div>
 
       {/* Seção EQUIPAMENTOS — transformador: painel completo */}
-      {ehTipoTrafo(ponto.tipo) && (
+      {!padrao && ehTipoTrafo(ponto.tipo) && (
         <PainelEquipamentosTrafo trafo={ponto.trafo} onEditar={onEditar} />
       )}
 
       {/* Seção EQUIPAMENTOS — demais tipos: PR + CHFU + aterramento */}
-      {!ehTipoTrafo(ponto.tipo) && (
+      {!padrao && !ehTipoTrafo(ponto.tipo) && (
         <PainelEquipamentosPoste
           eq={ponto.equipamentos}
           qtdAuto={qtdAutoEquip}

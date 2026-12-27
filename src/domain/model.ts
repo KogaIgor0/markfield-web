@@ -65,6 +65,8 @@ export type TipoPonto =
   | "transformadorExistente" // "Transformador existente"
   | "chaveFusivelProposta" // "Chave fusível proposta"
   | "chaveFusivelExistente" // "Chave fusível existente"
+  // ── Padrão de entrada do cliente (adendo 28/12/2026; aditivo) ──
+  | "padraoEntrada" // "Padrão de entrada" — local do padrão/medição do cliente; NÃO liga rede
   | "outro";
 
 /** Valores de `pontos[].tipo` que o Web conhece (para normalizar arquivos de fora). */
@@ -79,6 +81,7 @@ export const TIPOS_PONTO_CONHECIDOS: readonly TipoPonto[] = [
   "transformadorExistente",
   "chaveFusivelProposta",
   "chaveFusivelExistente",
+  "padraoEntrada",
   "outro",
 ];
 
@@ -101,7 +104,7 @@ export function ehTipoExistente(t: TipoPonto): boolean {
  * Tudo exceto `generico` (obstáculo/referência solta) e `outro`.
  */
 export function ehPontoDeRede(t: TipoPonto): boolean {
-  return t !== "generico" && t !== "outro";
+  return t !== "generico" && t !== "outro" && t !== "padraoEntrada";
 }
 
 /**
@@ -110,6 +113,11 @@ export function ehPontoDeRede(t: TipoPonto): boolean {
  */
 export function ehTipoNumerado(t: TipoPonto): boolean {
   return ehPontoDeRede(t) && !ehTipoExistente(t);
+}
+
+/** O ponto é o padrão de entrada do cliente (referência: não liga rede, não é numerado)? */
+export function ehTipoPadrao(t: TipoPonto): boolean {
+  return t === "padraoEntrada";
 }
 
 /** O ponto é um transformador (proposto ou existente)? */
@@ -143,6 +151,7 @@ export function tipoPontoDeApp(valor: string | undefined | null): TipoPonto {
   if ((TIPOS_PONTO_CONHECIDOS as readonly string[]).includes(bruto)) return bruto as TipoPonto;
   const v = bruto.toLowerCase();
   const existente = v.includes("existente");
+  if (v.includes("padrao") || v.includes("padrão")) return "padraoEntrada";
   if (v.includes("chave")) return existente ? "chaveFusivelExistente" : "chaveFusivelProposta";
   if (v.includes("transformador")) return existente ? "transformadorExistente" : "transformador";
   if (v.includes("madeira")) return "posteMadeira";
@@ -176,6 +185,8 @@ export function rotuloTipo(t: TipoPonto): string {
       return "Chave fusível proposta";
     case "chaveFusivelExistente":
       return "Chave fusível existente";
+    case "padraoEntrada":
+      return "Padrão de entrada";
     default:
       return "Outro";
   }
@@ -248,6 +259,11 @@ export interface Ponto {
    */
   estais?: EstaiPonto[];
   /**
+   * Dados do **padrão de entrada** do cliente — só quando `tipo === "padraoEntrada"`.
+   * Preenchidos no escritório (o app só marca o ponto); o app preserva (pass-through).
+   */
+  padrao?: DadosPadraoEntrada;
+  /**
    * Equipamento transformador (E-06) — preenchido quando `tipo === "transformador"`.
    * Ausente = equipamento ainda não configurado.
    */
@@ -310,6 +326,31 @@ export interface Ponto {
   estaiInstalado?: boolean;
   /** @deprecated ver `estais` — azimute do estai único dos arquivos antigos. */
   estaiAzimuteManual?: number;
+}
+
+/**
+ * Dados da solicitação / padrão de entrada do cliente. Campos livres por enquanto; o cálculo
+ * (demanda → categoria → kVA do trafo) usa as tabelas do pacote da concessionária (DIS-NOR-030).
+ */
+export interface DadosPadraoEntrada {
+  /** Nº do protocolo/solicitação. */
+  solicitacao?: string;
+  /** Interessado / cliente. */
+  cliente?: string;
+  /** Tensão de fornecimento (ex.: "220/127 V", "380/220 V"). */
+  tensao?: string;
+  /** Nº de fases do atendimento. */
+  fases?: 1 | 2 | 3;
+  /** Categoria do padrão conforme a norma da concessionária. */
+  categoria?: string;
+  /** Carga instalada (kW). */
+  cargaInstaladaKw?: number;
+  /** Demanda (kVA). */
+  demandaKva?: number;
+  /** Disjuntor geral (A). */
+  disjuntorA?: number;
+  /** Tipo do padrão: poste, mureta, fachada, pontalete… */
+  tipoPadrao?: string;
 }
 
 /**

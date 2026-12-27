@@ -113,6 +113,7 @@ export interface PackConcessionaria {
     redePrimaria: CamadaDxf;
     linhaAuxiliar: CamadaDxf;
     numero: CamadaDxf;
+    padraoEntrada: CamadaDxf;
   };
   /** Raio (m) dos símbolos no georreferenciado (visíveis ~1:1000). */
   raioPosteM: number;
@@ -125,6 +126,8 @@ export interface PackConcessionaria {
     lanceMaxAmarracaoM: number;
     /** Espaçamento máximo do estribo de espera (m) — DIS-NOR-013 §6.15.2. */
     lanceEstribosM: number;
+    /** Distância máxima transformador ↔ padrão de entrada do cliente (m). Regra do projetista (blueprint V1); confirmar a cláusula na norma. */
+    distMaxTrafoPadraoM: number;
     /**
      * Códigos de estrutura que constituem ponto de amarração (encabeçamento /
      * ancoragem). Usado pelo motor de amarração para identificar fins de lance.
@@ -241,6 +244,7 @@ export const PACK_ELEKTRO: PackConcessionaria = {
     redePrimaria: { nome: "113-ALIMENTADOR_PRIMARIO", cor: 86 },
     linhaAuxiliar: { nome: "MKF-AUXILIAR", cor: 8 },
     numero: { nome: "3-PONTOS_SIGNIFICATIVO", cor: 10 },
+    padraoEntrada: { nome: "MKF-PADRAO-ENTRADA", cor: 6 },
   },
   raioPosteM: 1.5,
   raioTrafoM: 3,
@@ -250,6 +254,7 @@ export const PACK_ELEKTRO: PackConcessionaria = {
   normas: {
     lanceMaxAmarracaoM: 500,          // DIS-NOR-013 §6.17.3
     lanceEstribosM: 300,              // DIS-NOR-013 §6.15.2
+    distMaxTrafoPadraoM: 30,          // trafo ≤ 30 m do padrão do cliente (blueprint V1) — confirmar cláusula
     codigosAmarracao: ["CE3", "CE4", "CE3-CE3", "CE3TR"],
     capacidadePadraoDaN: 400,         // Quadro 8, colunar circular, A35P
     estaiComprimentoM: 10,            // footprint aproximado no mapa
@@ -718,6 +723,7 @@ export const PACK_ELEKTRO: PackConcessionaria = {
 /** Camada DXF de um ponto conforme seu tipo. */
 export function camadaDoPonto(pack: PackConcessionaria, tipo: TipoPonto): CamadaDxf {
   if (ehTipoTrafo(tipo)) return pack.camadas.transformador;
+  if (tipo === "padraoEntrada") return pack.camadas.padraoEntrada;
   if (tipo === "generico") return pack.camadas.posteGenerico;
   return pack.camadas.poste; // postePropostoo e outros
 }

@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MapCanvas, type Modo, type EstiloBase, type MapAlvo, type OvertureStats } from "./map/MapCanvas";
 import { BarraFerramentas } from "./ui/BarraFerramentas";
 import { SplashScreen } from "./ui/SplashScreen";
+import { PACK_ELEKTRO } from "./packs/elektro";
+import { verificarPadrao } from "./domain/padrao";
 import { PainelPonto } from "./ui/PainelPonto";
 import { PainelTrecho } from "./ui/PainelTrecho";
 import { PainelLinha } from "./ui/PainelLinha";
@@ -118,6 +120,7 @@ const TIPOS_ADD: { valor: TipoPonto; rotulo: string }[] = [
   { valor: "transformador", rotulo: "Transformador proposto" },
   { valor: "posteDuploTProposto", rotulo: "Poste duplo T proposto" },
   { valor: "chaveFusivelProposta", rotulo: "Chave fusível proposta" },
+  { valor: "padraoEntrada", rotulo: "Padrão de entrada (cliente)" },
 ];
 
 export function App() {
@@ -2004,6 +2007,11 @@ export function App() {
               )
                 ? 3
                 : 1
+            }
+            verificacaoPadrao={
+              selecionado.tipo === "padraoEntrada"
+                ? verificarPadrao(projeto, selecionado, PACK_ELEKTRO.normas.distMaxTrafoPadraoM)
+                : undefined
             }
             papel={posteModelado?.papel}
             deflexaoGraus={posteModelado?.deflexaoGraus}

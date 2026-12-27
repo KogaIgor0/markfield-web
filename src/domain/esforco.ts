@@ -224,6 +224,7 @@ export function modelarEsforcos(projeto: Projeto, opcoes: OpcoesEsforco = {}): R
   let pendentes = 0;
   let instalados = 0;
   for (const p of projeto.pontos) {
+    if (p.tipo === "padraoEntrada") continue; // referência do cliente: sem esforço
     // Rede EXISTENTE não tem esforço calculado (regra do Igor, 27/12/2026): o poste existente
     // fica sem resultante, sem lanças na memória de cálculo e sem sugestão de poste/estai.
     // Os vãos existentes continuam puxando os postes NOVOS vizinhos (cálculo no poste novo).

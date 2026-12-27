@@ -97,6 +97,7 @@ export function modelarRede(projeto: Projeto): RedeModelada {
   const postes = new Map<string, PosteModelado>();
 
   for (const p of projeto.pontos) {
+    if (p.tipo === "padraoEntrada") continue; // referência do cliente: fora do modelo de rede
     const viz = [...(adj.get(p.id) ?? [])];
     const grau = viz.length;
 

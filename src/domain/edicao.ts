@@ -69,6 +69,7 @@ export type PatchPonto = Partial<
     | "estruturaManual"
     | "estais"
     | "trafo"
+    | "padrao"
     | "estriboEspera"
     // legados (E-01): aceitos só para LIMPAR ao migrar para `estais`.
     | "estaiInstalado"
@@ -120,7 +121,8 @@ export function adicionarPonto(
   wgs84: LatLng,
 ): { projeto: Projeto; id: string } {
   const id = novoId("pt");
-  const ponto: Ponto = { id, tipo, numero: proximoNumero(projeto), wgs84, origem: "web" };
+  // Padrão de entrada é referência (não numerado); os demais ganham o próximo número.
+  const ponto: Ponto = { id, tipo, wgs84, origem: "web", ...(tipo === "padraoEntrada" ? {} : { numero: proximoNumero(projeto) }) };
   return { projeto: tocar({ ...projeto, pontos: [...projeto.pontos, ponto] }), id };
 }
 

@@ -189,3 +189,16 @@ describe("tipoPontoDeApp — rótulos do KML do app", () => {
     expect(tipoPontoDeApp("Genérico")).toBe("generico");
   });
 });
+
+describe("padrão de entrada no .mkf", () => {
+  it("preserva o ponto e os dados da solicitação num round-trip", async () => {
+    const { adicionarPonto, editarPonto } = await import("./edicao");
+    const a = adicionarPonto(projetoVazio("t"), "padraoEntrada", { lat: -20, lng: -49 });
+    const p = editarPonto(a.projeto, a.id, { padrao: { solicitacao: "123/2026", categoria: "B2", demandaKva: 8.5, fases: 2 } });
+    const { manifestJson, projetoJson } = serializarMkf(montarMkf(p, "teste"));
+    const lido = lerMkf(manifestJson, projetoJson).projeto.pontos[0];
+    expect(lido.tipo).toBe("padraoEntrada");
+    expect(lido.tipoOriginal).toBeUndefined();
+    expect(lido.padrao).toEqual({ solicitacao: "123/2026", categoria: "B2", demandaKva: 8.5, fases: 2 });
+  });
+});

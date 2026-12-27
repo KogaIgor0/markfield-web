@@ -6,7 +6,7 @@ describe("simbologia DIS-NOR-012", () => {
   it("todo tipo de rede tem símbolo; genérico/outro não", () => {
     for (const t of TIPOS_PONTO_CONHECIDOS) {
       const s = simboloDoTipo(t);
-      if (t === "generico" || t === "outro") expect(s).toBeUndefined();
+      if (t === "generico" || t === "outro" || t === "padraoEntrada") expect(s).toBeUndefined();
       else expect(SIMBOLOS[s!].length).toBeGreaterThan(0);
     }
   });

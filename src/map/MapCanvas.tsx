@@ -326,6 +326,8 @@ const COR_TIPO: maplibregl.ExpressionSpecification = [
   "#f59e0b",
   "transformador",
   "#38bdf8",
+  "padraoEntrada",
+  "#c026d3",
   "generico",
   "#9e9e9e",
   // Rede existente (adendo v1.1.8): bolinha CINZA, sem símbolo — só os projetados
@@ -344,6 +346,7 @@ const TIPOS_COM_SIMBOLO = [
   "transformadorExistente",
   "chaveFusivelProposta",
   "chaveFusivelExistente",
+  "padraoEntrada",
 ] as const;
 
 /** Desenha o glifo de um tipo num canvas 32×32 (exibido a 16 px, pixelRatio 2). */
@@ -399,6 +402,15 @@ function desenharSimbolo(tipo: (typeof TIPOS_COM_SIMBOLO)[number]): ImageData | 
       g.stroke();
       break;
     }
+    case "padraoEntrada":
+      // Provisório: "P" no círculo (símbolo oficial de consumidor — DIS-NOR-012 págs. 90–91 — a confirmar).
+      g.font = "bold 22px sans-serif";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillStyle = "#ffffff";
+      g.strokeStyle = "#ffffff";
+      g.fillText("P", cx, cy + 1);
+      break;
     case "chaveFusivelProposta":
     case "chaveFusivelExistente":
       g.font = "bold 24px sans-serif";
@@ -2701,7 +2713,7 @@ function desenharProjeto(
     type: "symbol",
     source: SRC.pontos,
     // Símbolo no mapa só para o que é PROJETADO; existentes = bolinha cinza.
-    filter: ["in", ["get", "tipo"], ["literal", ["posteDuploTProposto", "chaveFusivelProposta"]]],
+    filter: ["in", ["get", "tipo"], ["literal", ["posteDuploTProposto", "chaveFusivelProposta", "padraoEntrada"]]],
     layout: {
       "icon-image": ["concat", "mkf-sym-", ["get", "tipo"]],
       "icon-allow-overlap": true,

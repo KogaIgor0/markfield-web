@@ -101,7 +101,7 @@ export function resumoMateriais(
 
   // Postes por tipo (altura/carga). Sem tipo definido → "—".
   const porTipo = new Map<string, { rotulo: string; n: number }>();
-  const projetados = projeto.pontos.filter((p) => !ehTipoExistente(p.tipo));
+  const projetados = projeto.pontos.filter((p) => !ehTipoExistente(p.tipo) && p.tipo !== "padraoEntrada");
   for (const p of projetados) {
     const t = acharPoste(p.posteTipo);
     const codigo = t ? t.codigo : "—";

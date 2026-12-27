@@ -1433,6 +1433,24 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
             {bbox &&
               projeto.pontos.map((p) => {
                 const [x, y] = toSvg(p.wgs84);
+                // PADRÃO DE ENTRADA do cliente: símbolo PROVISÓRIO (quadrado com "P") + dados da solicitação.
+                // O símbolo oficial de consumidor (DIS-NOR-012 págs. 90–91) ainda será desenhado.
+                if (p.tipo === "padraoEntrada") {
+                  const d = p.padrao;
+                  const linhas = [
+                    d?.cliente ? d.cliente.toUpperCase() : "PADRÃO DE ENTRADA",
+                    [d?.categoria ? `CAT. ${d.categoria}` : "", d?.demandaKva != null ? `${String(d.demandaKva).replace(".", ",")} kVA` : ""].filter(Boolean).join(" - "),
+                  ].filter(Boolean);
+                  return (
+                    <g key={`pad-${p.id}`} data-camada="MF_PADRAO">
+                      <rect x={x - 1.8} y={y - 1.8} width={3.6} height={3.6} fill="#fff" stroke="#000" strokeWidth={0.4} />
+                      <text x={x} y={y + 0.8} fontSize={2.4} fontWeight="bold" fill="#000" textAnchor="middle">P</text>
+                      {linhas.map((l, i) => (
+                        <text key={i} x={x + 2.8} y={y - 0.4 + i * 2.4} fontSize={1.8} fill="#000">{l}</text>
+                      ))}
+                    </g>
+                  );
+                }
                 // Rede EXISTENTE: símbolo próprio + observação do campo ao lado,
                 // sem balão de estrutura/esforço (não é projetada).
                 if (ehTipoExistente(p.tipo)) {
