@@ -285,6 +285,34 @@ export function corParaAci(c: RGB): number {
   return melhor;
 }
 
+// ---------- largura do texto em Arial ----------
+/** Largura de avanço do Arial (regular) por caractere ASCII 32..126, em milésimos de em. */
+const ARIAL_W = [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];
+/** Altura das maiúsculas do Arial em fração do em (o DXF usa a altura da maiúscula). */
+const ARIAL_CAP = 0.716;
+
+/** Largura do texto em Arial, em unidades de em (multiplique pelo em para obter mm). */
+export function larguraArialEm(txt: string): number {
+  let w = 0;
+  for (const ch of txt.replace(/%%d/g, "\u00b0")) {
+    const c = ch.charCodeAt(0);
+    w += c >= 32 && c <= 126 ? ARIAL_W[c - 32] : ch === "\u00b0" ? 400 : 556;
+  }
+  return w / 1000;
+}
+
+/**
+ * Fator de largura (grupo 41 do TEXT) para o texto do DXF não passar da largura que
+ * tem na tela/PDF. O balão/pílula é dimensionado pela largura do SVG; no CAD o Arial
+ * (ou a fonte substituta) pode sair mais largo e vazar da caixa. Só ENCOLHE (<= 1).
+ */
+export function fatorLarguraTexto(dxfTxt: string, alturaMm: number, larguraSvgMm: number | null): number {
+  if (!larguraSvgMm || !(larguraSvgMm > 0) || !(alturaMm > 0)) return 1;
+  const wDxf = larguraArialEm(dxfTxt) * (alturaMm / ARIAL_CAP);
+  if (!(wDxf > 0)) return 1;
+  return Math.max(0.5, Math.min(1, larguraSvgMm / wDxf));
+}
+
 // ---------- escrita DXF ----------
 const rec = (code: number, v: string | number) => `${code}\n${v}\n`;
 const nn = (v: number) => (Number.isFinite(v) ? v.toFixed(3) : "0.000");
@@ -294,7 +322,7 @@ const nn = (v: number) => (Number.isFinite(v) ? v.toFixed(3) : "0.000");
  * "°" vira %%d (código padrão de grau); símbolos fora do ASCII viram equivalente simples.
  */
 export function textoDxf(s: string): string {
-  const mapa: Record<string, string> = { "°": "%%d", "·": "-", "–": "-", "—": "-", "×": "x", "²": "2", "³": "3", "º": "o", "ª": "a", "≤": "<=", "≥": ">=", "α": "a", "µ": "u" };
+  const mapa: Record<string, string> = { "°": "%%d", "·": "-", "–": "-", "—": "-", "×": "x", "²": "2", "³": "3", "º": "o", "ª": "a", "≤": "<=", "≥": ">=", "α": "a", "µ": "u", "−": "-", "→": "->", "←": "<-", "≈": "~", "±": "+/-", "Δ": "D", "Ω": "ohm", "‑": "-", "Σ": "S", "ᵢ": "i", "ⱼ": "j" };
   let o = "";
   for (const ch of s.normalize("NFD")) {
     if (/[\u0300-\u036f]/.test(ch)) continue; // tira o acento solto
@@ -550,9 +578,16 @@ export function svgParaDxf(svg: Element, _op: OpcoesSvgDxf = {}): string {
         const halign = st.ancora === "middle" ? 1 : st.ancora === "end" ? 2 : 0;
         const cor = st.fill && !ehBranco(st.fill) ? corParaAci(st.fill) : 7;
         camadas.add(cam);
+        const txtDxf = textoDxf(txt);
+        let wSvg: number | null = null;
+        try {
+          const f = (el as unknown as { getComputedTextLength?: () => number }).getComputedTextLength;
+          if (typeof f === "function") wSvg = f.call(el) * fatorEscala(m);
+        } catch { /* sem medida: mantém largura 1 */ }
+        const fl = fatorLarguraTexto(txtDxf, h, wSvg);
         ent += rec(0, "TEXT") + rec(8, cam) + rec(62, cor) + rec(7, ESTILO_TEXTO) +
           rec(10, nn(px)) + rec(20, nn(fy(py))) + rec(30, "0.0") +
-          rec(40, nn(h)) + rec(1, textoDxf(txt)) + rec(50, nn(rot)) + rec(72, halign) +
+          rec(40, nn(h)) + rec(41, nn(fl)) + rec(1, txtDxf) + rec(50, nn(rot)) + rec(72, halign) +
           rec(11, nn(px)) + rec(21, nn(fy(py))) + rec(31, "0.0");
         return;
       }

@@ -44,3 +44,21 @@ describe("svgParaDxf — helpers", () => {
     expect(lerCor("none")).toBeNull();
   });
 });
+
+import { fatorLarguraTexto, larguraArialEm } from "./svgParaDxf";
+describe("svgParaDxf — largura do texto em Arial", () => {
+  it("mede em em: 'AAA' > 'iii'", () => {
+    expect(larguraArialEm("AAA")).toBeGreaterThan(larguraArialEm("iii"));
+    expect(larguraArialEm("0")).toBeCloseTo(0.556, 3);
+  });
+  it("só encolhe: nunca passa de 1 e respeita o piso de 0,5", () => {
+    expect(fatorLarguraTexto("ATERRAMENTO", 2, 1000)).toBe(1);
+    expect(fatorLarguraTexto("ATERRAMENTO", 2, 1)).toBe(0.5);
+    const f = fatorLarguraTexto("ATERRAMENTO - 3CHFU15K", 2, 20);
+    expect(f).toBeGreaterThan(0.5);
+    expect(f).toBeLessThan(1);
+  });
+  it("sem medida de largura, não altera", () => {
+    expect(fatorLarguraTexto("X", 2, null)).toBe(1);
+  });
+});
