@@ -39,7 +39,7 @@ export const TIPOS_PROJETO: InfoTipoProjeto[] = [
   {
     id: "posto-transformacao",
     nome: "Posto de transformação",
-    descricao: "Com ou sem extensão de rede · ND.20 / ND.21",
+    descricao: "Com ou sem extensão de rede",
   },
   {
     id: "remocao-rede",

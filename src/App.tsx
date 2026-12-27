@@ -1543,7 +1543,7 @@ export function App() {
               <div className="tv-sep" />
               </>
               )}
-              <span className="tv-group-label">Exibição</span>
+              <span className="tv-group-label">Medição</span>
               <button
                 className={`tv-btn${emMedir ? " active" : ""}`}
                 onClick={() => {
@@ -1558,22 +1558,6 @@ export function App() {
               >
                 <span className="tv-icon">📏</span>
                 <span className="tv-label">Medir</span>
-              </button>
-              <button
-                className={`tv-btn${!mostrarFotos ? " active" : ""}`}
-                onClick={() => setMostrarFotos((v) => !v)}
-                title={mostrarFotos ? "Ocultar fotos" : "Mostrar fotos"}
-              >
-                <span className="tv-icon">📷</span>
-                <span className="tv-label">Fotos</span>
-              </button>
-              <button
-                className={`tv-btn${mostrarNumeros ? " active" : ""}`}
-                onClick={() => setMostrarNumeros((v) => !v)}
-                title="Mostrar/ocultar números dos postes"
-              >
-                <span className="tv-icon">#</span>
-                <span className="tv-label">Nums</span>
               </button>
               <div className="tv-sep" />
               {!levantamento && (
@@ -2205,6 +2189,27 @@ export function App() {
             <span className="tv-icon">🌿</span>
             <span className="tv-label">OSM</span>
           </button>
+
+          {projeto && (
+            <>
+              <button
+                className={`tv-btn${mostrarFotos ? " active" : ""}`}
+                onClick={() => setMostrarFotos((v) => !v)}
+                title={mostrarFotos ? "Fotos visíveis — clique para ocultar" : "Fotos ocultas — clique para mostrar"}
+              >
+                <span className="tv-icon">📷</span>
+                <span className="tv-label">Fotos</span>
+              </button>
+              <button
+                className={`tv-btn${mostrarNumeros ? " active" : ""}`}
+                onClick={() => setMostrarNumeros((v) => !v)}
+                title={mostrarNumeros ? "Números visíveis — clique para ocultar" : "Números ocultos — clique para mostrar"}
+              >
+                <span className="tv-icon">#</span>
+                <span className="tv-label">Nums</span>
+              </button>
+            </>
+          )}
 
           <div className="tv-sep" />
           <span className="tv-group-label">Mapa</span>
