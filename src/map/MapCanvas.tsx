@@ -131,6 +131,7 @@ const SRC = {
   estaiSim: "mkf-estai-simbolo",
   guiaLinha: "mkf-guia-linha",
   guiaLabel: "mkf-guia-label",
+  rascunho: "mkf-rascunho",
 } as const;
 const LYR = {
   linhas: "mkf-linhas",
@@ -153,6 +154,8 @@ const LYR = {
   guiaLabel: "mkf-guia-label",
   pontosSimbolo: "mkf-pontos-simbolo",
   linhasProposta: "mkf-linhas-proposta",
+  rascunhoLinha: "mkf-rascunho-linha",
+  rascunhoPts: "mkf-rascunho-pts",
 } as const;
 
 function esc(s: unknown): string {
@@ -162,7 +165,7 @@ function esc(s: unknown): string {
   );
 }
 
-export type Modo = "selecionar" | "ligar" | "medir" | "inserir" | "referencia" | { adicionar: TipoPonto };
+export type Modo = "selecionar" | "ligar" | "medir" | "inserir" | "referencia" | "linha" | { adicionar: TipoPonto };
 
 interface MapCanvasProps {
   projeto?: Projeto | null;
@@ -209,6 +212,15 @@ interface MapCanvasProps {
   chaveEnquadramento?: number;
   onSelecionar?: (id: string | null) => void;
   onSelecionarTrecho?: (id: string | null) => void;
+  /** Ferramenta Linha: vértices já clicados do traçado em andamento. */
+  rascunhoLinha?: LatLng[];
+  /** Cor do rascunho = estilo escolhido. */
+  corRascunhoLinha?: string;
+  /** Linha livre selecionada (destaque). */
+  selecionadaLinhaId?: string | null;
+  onSelecionarLinha?: (id: string | null) => void;
+  onLinhaPonto?: (wgs84: LatLng) => void;
+  onLinhaConcluir?: () => void;
   onMoverPonto?: (id: string, wgs84: LatLng) => void;
   onAdicionarPonto?: (wgs84: LatLng) => void;
   onPontoClicado?: (id: string) => void;
@@ -433,6 +445,9 @@ export function MapCanvas(props: MapCanvasProps) {
     projeto,
     selecionadoId,
     selecionadoTrechoId,
+    selecionadaLinhaId,
+    rascunhoLinha,
+    corRascunhoLinha,
     modo,
     chaveEnquadramento,
     papeis,
@@ -597,7 +612,15 @@ export function MapCanvas(props: MapCanvasProps) {
       // Modo segmento MT: primeiro clique registrado → rubber-band até o cursor.
       const deSeg =
         propsRef.current.modoInserirExistente === "segmento" ? segPrimeiroCliqueRef.current : null;
-      if (de) {
+      const rasc = propsRef.current.modo === "linha" ? propsRef.current.rascunhoLinha : undefined;
+      const ultimoRasc = rasc && rasc.length > 0 ? rasc[rasc.length - 1] : null;
+      if (ultimoRasc) {
+        src.setData({
+          type: "Feature",
+          geometry: { type: "LineString", coordinates: [[ultimoRasc.lng, ultimoRasc.lat], [e.lngLat.lng, e.lngLat.lat]] },
+          properties: {},
+        });
+      } else if (de) {
         src.setData({
           type: "Feature",
           geometry: { type: "LineString", coordinates: [de, [e.lngLat.lng, e.lngLat.lat]] },
@@ -655,9 +678,16 @@ export function MapCanvas(props: MapCanvasProps) {
     // Selecionar um trecho (só no modo selecionar).
     map.on("click", [LYR.linhas, LYR.linhasProposta], (e) => {
       if (propsRef.current.modoSelecaoPrancha || propsRef.current.modoDesenharAreaBdgd || propsRef.current.modoInserirExistente) return;
-      if (emModoLigar() || emModoAdicionar() || emModoInserir()) return;
+      if (emModoLigar() || emModoAdicionar() || emModoInserir() || propsRef.current.modo === "linha") return;
       const id = e.features?.[0]?.properties?.id as string | undefined;
       if (!id) return;
+      if (e.features?.[0]?.properties?.kind === "livre") {
+        propsRef.current.onSelecionarLinha?.(id);
+        propsRef.current.onSelecionarTrecho?.(null);
+        propsRef.current.onSelecionar?.(null);
+        return;
+      }
+      propsRef.current.onSelecionarLinha?.(null);
       propsRef.current.onSelecionarTrecho?.(id);
       propsRef.current.onSelecionar?.(null);
     });
@@ -860,6 +890,10 @@ export function MapCanvas(props: MapCanvasProps) {
         propsRef.current.onEscolherReferencia?.({ lat: e.lngLat.lat, lng: e.lngLat.lng });
         return;
       }
+      if (m === "linha") {
+        propsRef.current.onLinhaPonto?.({ lat: e.lngLat.lat, lng: e.lngLat.lng });
+        return;
+      }
       if (typeof m === "object") {
         propsRef.current.onAdicionarPonto?.({ lat: e.lngLat.lat, lng: e.lngLat.lng });
         return;
@@ -872,7 +906,15 @@ export function MapCanvas(props: MapCanvasProps) {
       if (sobre.length === 0) {
         propsRef.current.onSelecionar?.(null);
         propsRef.current.onSelecionarTrecho?.(null);
+        propsRef.current.onSelecionarLinha?.(null);
       }
+    });
+
+    // Ferramenta Linha: clique duplo conclui o traçado (o zoom por clique duplo fica desligado nesse modo).
+    map.on("dblclick", (e) => {
+      if (propsRef.current.modo !== "linha") return;
+      e.preventDefault();
+      propsRef.current.onLinhaConcluir?.();
     });
 
     return () => {
@@ -946,8 +988,35 @@ export function MapCanvas(props: MapCanvasProps) {
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    aplicarSelecaoTrecho(map, selecionadoTrechoId ?? null);
-  }, [selecionadoTrechoId]);
+    aplicarSelecaoTrecho(map, selecionadaLinhaId ?? selecionadoTrechoId ?? null);
+  }, [selecionadoTrechoId, selecionadaLinhaId]);
+
+  // Ferramenta Linha: rascunho (traçado em andamento) + zoom por clique duplo desligado no modo.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (modo === "linha") map.doubleClickZoom.disable();
+    else map.doubleClickZoom.enable();
+  }, [modo]);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !prontoRef.current) return;
+    const src = map.getSource(SRC.rascunho) as maplibregl.GeoJSONSource | undefined;
+    if (!src) return;
+    const pts = rascunhoLinha ?? [];
+    const feats: Feature[] = pts.map((c) => ({
+      type: "Feature", geometry: { type: "Point", coordinates: [c.lng, c.lat] }, properties: {},
+    }));
+    if (pts.length >= 2) {
+      feats.push({ type: "Feature", geometry: { type: "LineString", coordinates: pts.map((c) => [c.lng, c.lat]) }, properties: {} });
+    }
+    src.setData({ type: "FeatureCollection", features: feats });
+    if (map.getLayer(LYR.rascunhoLinha)) map.setPaintProperty(LYR.rascunhoLinha, "line-color", corRascunhoLinha ?? "#f44336");
+    if (map.getLayer(LYR.rascunhoPts)) map.setPaintProperty(LYR.rascunhoPts, "circle-stroke-color", corRascunhoLinha ?? "#f44336");
+    if (pts.length === 0) {
+      (map.getSource(SRC.preview) as maplibregl.GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features: [] });
+    }
+  }, [rascunhoLinha, corRascunhoLinha]);
 
   // Papéis / estai mudaram → atualiza os dados dos postes.
   useEffect(() => {
@@ -1060,7 +1129,7 @@ export function MapCanvas(props: MapCanvasProps) {
     const map = mapRef.current;
     if (!map) return;
     map.getCanvas().style.cursor =
-      typeof modo === "object" || modo === "ligar" || modo === "medir" || modo === "inserir" || modo === "referencia"
+      typeof modo === "object" || modo === "ligar" || modo === "medir" || modo === "inserir" || modo === "referencia" || modo === "linha"
         ? "crosshair"
         : "";
   }, [modo]);
@@ -2404,6 +2473,7 @@ function desenharProjeto(
   map.addSource(SRC.fotos, { type: "geojson", data: fotosGeoJson(projeto) });
   map.addSource(SRC.pontos, { type: "geojson", data: pontosFc });
   map.addSource(SRC.preview, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+  map.addSource(SRC.rascunho, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
   map.addSource(SRC.medicao, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
   map.addSource(SRC.estaiSim, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
   map.addSource(SRC.guiaLinha, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
@@ -2436,6 +2506,8 @@ function desenharProjeto(
         "#4caf50",
         "pontoTraco",
         "#2196f3",
+        "outro",
+        "#9aa5b1",
         "#4caf50",
       ],
       "line-width": 3,
@@ -2459,6 +2531,8 @@ function desenharProjeto(
         "#4caf50",
         "pontoTraco",
         "#2196f3",
+        "outro",
+        "#9aa5b1",
         "#4caf50",
       ],
       "line-width": 3,
@@ -2481,6 +2555,22 @@ function desenharProjeto(
     type: "line",
     source: SRC.preview,
     paint: { "line-color": "#ff9d00", "line-width": 2, "line-dasharray": [2, 2] },
+  });
+
+  // Ferramenta Linha: traçado em andamento (linha + vértices).
+  map.addLayer({
+    id: LYR.rascunhoLinha,
+    type: "line",
+    source: SRC.rascunho,
+    filter: ["==", ["geometry-type"], "LineString"],
+    paint: { "line-color": "#f44336", "line-width": 3 },
+  });
+  map.addLayer({
+    id: LYR.rascunhoPts,
+    type: "circle",
+    source: SRC.rascunho,
+    filter: ["==", ["geometry-type"], "Point"],
+    paint: { "circle-radius": 4, "circle-color": "#ffffff", "circle-stroke-width": 2, "circle-stroke-color": "#f44336" },
   });
 
   // Guia elástico de inserção: linha tracejada ciano do ref ao cursor.

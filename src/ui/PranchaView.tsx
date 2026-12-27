@@ -30,6 +30,7 @@ import {
 } from "../domain/prancha";
 import type { AreaBdgd } from "../domain/model";
 import { svgParaDxf } from "../io/svgParaDxf";
+import { ESTILOS_LINHA_PRANCHA, infoEstiloLinha, marcasAoLongo } from "../domain/linhas";
 import { buscarDossel } from "../map/dossel";
 import { buscarOverture, type FeicoesOverture, type Par, type PoligonoOv } from "../map/overtureTiles";
 import { L_TRACO, SIMBOLOS, simboloDoTipo, type NomeSimbolo } from "../domain/simbologia";
@@ -141,6 +142,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
   const [mostrarEstrutura, setMostrarEstrutura] = useState(true);
   const [mostrarEsforco, setMostrarEsforco] = useState(true);
   const [mostrarTrechos, setMostrarTrechos] = useState(true);
+  const [mostrarLinhas, setMostrarLinhas] = useState(true);
   const [mostrarSatelite, setMostrarSatelite] = useState(false);
   const [mostrarOverture, setMostrarOverture] = useState(false);
   const [feicoesOv, setFeicoesOv] = useState<FeicoesOverture | null>(null);
@@ -451,6 +453,27 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
     };
   }, [mostrarOverture, feicoesOv, mostrarArvores, arvoresDoss, toSvg, desenho]);
 
+  // Linhas livres (cerca, caminho, córrego…) em mm de papel — só as que tocam a área de desenho.
+  const linhasMm = useMemo(() => {
+    if (!mostrarLinhas) return [];
+    const m = 15;
+    const saida: { id: string; estilo: (typeof ESTILOS_LINHA_PRANCHA)[number]; pts: [number, number][] }[] = [];
+    for (const l of projeto.linhasLivres) {
+      const est = l.estilo ?? "continua";
+      if (!ESTILOS_LINHA_PRANCHA.includes(est)) continue;
+      const pts = l.caminho.map((c) => toSvg(c) as [number, number]);
+      const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+      if (Math.max(...xs) < desenho.x - m || Math.min(...xs) > desenho.x + desenho.w + m) continue;
+      if (Math.max(...ys) < desenho.y - m || Math.min(...ys) > desenho.y + desenho.h + m) continue;
+      saida.push({ id: l.id, estilo: est, pts });
+    }
+    return saida;
+  }, [mostrarLinhas, projeto.linhasLivres, toSvg, desenho]);
+  const estilosLinhaUsados = useMemo(
+    () => ESTILOS_LINHA_PRANCHA.filter((e) => linhasMm.some((l) => l.estilo === e)),
+    [linhasMm],
+  );
+
   // O DXF é gerado a partir do PRÓPRIO SVG exibido (cópia fiel da prancha na tela / PDF).
   const baixarDxf = () => {
     const svgEl = document.querySelector("svg.prancha-svg");
@@ -698,6 +721,10 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
           <input type="checkbox" checked={mostrarTrechos} onChange={(e) => setMostrarTrechos(e.target.checked)} />
           Vãos
         </label>
+        <label className="prancha-chk" title="Cerca, caminho, córrego… (ferramenta Linha)">
+          <input type="checkbox" checked={mostrarLinhas} onChange={(e) => setMostrarLinhas(e.target.checked)} />
+          Linhas
+        </label>
         <label className="prancha-chk">
           <input type="checkbox" checked={mostrarSatelite} onChange={(e) => setMostrarSatelite(e.target.checked)} />
           🛰 Satélite
@@ -859,6 +886,17 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                 Sem pontos para desenhar.
               </text>
             )}
+
+            {/* Linhas livres (cerca / caminho / córrego / apoio) — camada própria por tipo no DXF */}
+            {linhasMm.map((l) => {
+              const info = infoEstiloLinha(l.estilo);
+              const d = `M${l.pts.map((p) => `${p[0].toFixed(2)} ${p[1].toFixed(2)}`).join(" L")}`;
+              return (
+                <g key={`ln-${l.id}`} data-camada={info.camadaDxf}>
+                  <SimboloLinhaLivre estilo={l.estilo} d={d} marcas={l.estilo === "cerca" ? marcasAoLongo(l.pts) : ""} />
+                </g>
+              );
+            })}
 
             {/* Rede existente BDGD (cinza) — desenhada por baixo da rede proposta */}
             {bbox && areaBdgd && (
@@ -1607,6 +1645,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
             passoM={passoM}
             barraMm={barraMm}
             materiais={materiais}
+            linhasLegenda={estilosLinhaUsados}
           />
 
           {/* --- Carimbo (provisório) --- */}
@@ -1633,6 +1672,7 @@ function PainelDireito({
   barraMm,
   materiais,
   alturaPlanta,
+  linhasLegenda,
 }: {
   x: number;
   y: number;
@@ -1642,7 +1682,9 @@ function PainelDireito({
   barraMm: number;
   materiais: ResumoMateriais | null;
   alturaPlanta: number;
+  linhasLegenda: (typeof ESTILOS_LINHA_PRANCHA)[number][];
 }) {
+  const extra = linhasLegenda.length * 5; // linhas extras na legenda empurram a norma e os materiais
   const bx = x + 24; // início da barra de escala (à direita do Norte)
   const nx = x + 11; // eixo do Norte
   // A planta de situação (se houver) fica entre Norte/escala e a simbologia.
@@ -1719,16 +1761,23 @@ function PainelDireito({
           <line x1={-0.5} y1={-0.8} x2={2.2} y2={-0.8} stroke="#1a4fd6" strokeWidth={0.5} />
           <polygon points="3.4,-0.8 2,-1.7 2,0.1" fill="#1a4fd6" />
         </SimbLinha>
+        {linhasLegenda.map((est, i) => (
+          <SimbLinha key={est} dy={79 + i * 5} label={infoEstiloLinha(est).nome}>
+            <g transform="translate(-0.5, 0) scale(1)">
+              <SimboloLinhaLivre estilo={est} d="M0 -0.8 L3 -0.8" marcas={est === "cerca" ? "M1.5 0.1 L1.5 -1.7" : ""} />
+            </g>
+          </SimbLinha>
+        ))}
       </g>
-      <text x={x + 3} y={by + 95} fontSize={1.8} fill="#888">
+      <text x={x + 3} y={by + 95 + extra} fontSize={1.8} fill="#888">
         DIS-NOR-012 rev.08 · Anexo VIII
       </text>
 
       {/* Quadro de materiais */}
-      <text x={x + 3} y={by + 103} fontSize={2.8} fill="#000">
+      <text x={x + 3} y={by + 103 + extra} fontSize={2.8} fill="#000">
         Materiais
       </text>
-      <g transform={`translate(${x + 3}, ${by + 107})`}>
+      <g transform={`translate(${x + 3}, ${by + 107 + extra})`}>
         {materiais ? (
           <QuadroMateriais w={w - 6} materiais={materiais} />
         ) : (
@@ -1738,6 +1787,21 @@ function PainelDireito({
         )}
       </g>
     </g>
+  );
+}
+
+/** Traço de uma linha livre na prancha (e na legenda): cor/tracejado por tipo; cerca leva marcas. */
+function SimboloLinhaLivre({ estilo, d, marcas }: { estilo: string; d: string; marcas: string }) {
+  const traco =
+    estilo === "cerca" ? { cor: "#111", w: 0.25, dash: undefined }
+    : estilo === "pontoTraco" ? { cor: "#1d4ed8", w: 0.3, dash: "4 1 0.8 1" }
+    : estilo === "outro" ? { cor: "#555", w: 0.2, dash: "1.5 1.5" }
+    : { cor: "#7a5c1e", w: 0.3, dash: "3 1" };
+  return (
+    <>
+      <path d={d} fill="none" stroke={traco.cor} strokeWidth={traco.w} strokeDasharray={traco.dash} />
+      {marcas && <path d={marcas} fill="none" stroke={traco.cor} strokeWidth={0.2} />}
+    </>
   );
 }
 

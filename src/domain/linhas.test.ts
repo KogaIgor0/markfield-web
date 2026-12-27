@@ -1,0 +1,49 @@
+import { describe, expect, it } from "vitest";
+import { projetoVazio } from "./model";
+import { marcasAoLongo, adicionarLinhaLivre, comprimentoLinhaM, editarLinhaLivre, limparCaminho, removerLinhaLivre, infoEstiloLinha } from "./linhas";
+
+const A = { lat: -20.0, lng: -49.0 };
+const B = { lat: -20.0, lng: -48.999 }; // ~104 m a leste
+const C = { lat: -19.999, lng: -48.999 };
+
+describe("linhas livres", () => {
+  it("cria linha com 2+ vértices e id estável com prefixo ln_", () => {
+    const r = adicionarLinhaLivre(projetoVazio("t"), [A, B], "cerca");
+    expect(r).not.toBeNull();
+    expect(r!.id.startsWith("ln_")).toBe(true);
+    expect(r!.projeto.linhasLivres).toHaveLength(1);
+    expect(r!.projeto.linhasLivres[0].origem).toBe("web");
+  });
+  it("rejeita traçado com menos de 2 vértices distintos (clique duplo no mesmo ponto)", () => {
+    expect(adicionarLinhaLivre(projetoVazio("t"), [A, A], "cerca")).toBeNull();
+    expect(limparCaminho([A, A, B])).toHaveLength(2);
+  });
+  it("comprimento soma os segmentos", () => {
+    expect(comprimentoLinhaM([A, B, C])).toBeGreaterThan(200);
+    expect(comprimentoLinhaM([A])).toBe(0);
+  });
+  it("edita e remove sem mexer nas outras linhas", () => {
+    let p = adicionarLinhaLivre(projetoVazio("t"), [A, B], "cerca")!.projeto;
+    const r2 = adicionarLinhaLivre(p, [B, C], "pontoTraco")!;
+    p = r2.projeto;
+    const id1 = p.linhasLivres[0].id;
+    p = editarLinhaLivre(p, id1, { estilo: "outro", observacao: "divisa" });
+    expect(p.linhasLivres[0].estilo).toBe("outro");
+    expect(p.linhasLivres[1].estilo).toBe("pontoTraco");
+    p = removerLinhaLivre(p, id1);
+    expect(p.linhasLivres.map((l) => l.id)).toEqual([r2.id]);
+  });
+  it("estilo desconhecido cai no padrão (caminho)", () => {
+    expect(infoEstiloLinha(undefined).id).toBe("continua");
+    expect(infoEstiloLinha("cerca").camadaDxf).toBe("MF_CERCA");
+  });
+  it("marcas da cerca: uma a cada passo, perpendiculares, contínuas entre segmentos", () => {
+    const d = marcasAoLongo([[0, 0], [30, 0]], 6, 1);
+    const n = (d.match(/M/g) ?? []).length;
+    expect(n).toBe(5); // 3, 9, 15, 21, 27
+    expect(d.startsWith("M3.00 1.00 L3.00 -1.00")).toBe(true);
+    // dois segmentos de 15: o passo continua na dobra (mesmas 5 marcas)
+    expect((marcasAoLongo([[0, 0], [15, 0], [15, 15]], 6, 1).match(/M/g) ?? []).length).toBe(5);
+    expect(marcasAoLongo([[0, 0]])).toBe("");
+  });
+});

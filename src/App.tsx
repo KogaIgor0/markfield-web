@@ -5,6 +5,8 @@ import { BarraFerramentas } from "./ui/BarraFerramentas";
 import { SplashScreen } from "./ui/SplashScreen";
 import { PainelPonto } from "./ui/PainelPonto";
 import { PainelTrecho } from "./ui/PainelTrecho";
+import { PainelLinha } from "./ui/PainelLinha";
+import { ESTILOS_LINHA, acharLinha, adicionarLinhaLivre, editarLinhaLivre, infoEstiloLinha, removerLinhaLivre } from "./domain/linhas";
 import { importarKml, importarMkf, importarPacote, type RelatorioImport } from "./io/pacote";
 import { parseKmlRede } from "./io/kmlRede";
 import { mesclarProjetos, type RelatorioMerge } from "./domain/merge";
@@ -65,7 +67,7 @@ import {
   VAO_MAXIMO_M,
 } from "./domain/vaos";
 import { ehTipoExistente } from "./domain/model";
-import type { AreaBdgd, LatLng, PosteBdgd, Projeto, SegmentoMT, TipoPonto, TrafoExistente } from "./domain/model";
+import type { AreaBdgd, EstiloLinha, LatLng, PosteBdgd, Projeto, SegmentoMT, TipoPonto, TrafoExistente } from "./domain/model";
 import { projetoVazio } from "./domain/model";
 import { salvarProjetoDb, gerarDbId, type ProjetoArquivado } from "./db/projetosDb";
 import { ProjetosModal } from "./ui/ProjetosModal";
@@ -126,6 +128,10 @@ export function App() {
   const [arrastando, setArrastando] = useState(false);
   const [selecionadoId, setSelecionadoId] = useState<string | null>(null);
   const [selecionadoTrechoId, setSelecionadoTrechoId] = useState<string | null>(null);
+  // Ferramenta Linha (cerca, caminho, córrego…)
+  const [selecionadaLinhaId, setSelecionadaLinhaId] = useState<string | null>(null);
+  const [estiloLinhaNova, setEstiloLinhaNova] = useState<EstiloLinha>("cerca");
+  const [rascunhoLinha, setRascunhoLinha] = useState<LatLng[]>([]);
   const [ligarDeId, setLigarDeId] = useState<string | null>(null);
   const [modo, setModo] = useState<Modo>("selecionar");
   const [chaveEnq, setChaveEnq] = useState(0);
@@ -217,6 +223,7 @@ export function App() {
   const projeto = estado.projeto;
   const selecionado = projeto ? acharPonto(projeto, selecionadoId) : undefined;
   const selecionadoTrecho = projeto ? acharTrecho(projeto, selecionadoTrechoId) : undefined;
+  const selecionadaLinha = projeto ? acharLinha(projeto, selecionadaLinhaId) : undefined;
 
   // Modelo de rede (B1): papéis, ângulos, rota — recomputado quando o projeto muda.
   const rede = useMemo(() => (projeto ? modelarRede(projeto) : null), [projeto]);
@@ -380,13 +387,13 @@ export function App() {
   // sempre RETRAVA: sai do modo mover e re-tranca coordenada de campo.
   const selecionarPonto = useCallback((id: string | null) => {
     setSelecionadoId(id);
-    if (id) setSelecionadoTrechoId(null);
+    if (id) { setSelecionadoTrechoId(null); setSelecionadaLinhaId(null); }
     setMovendoId(null);
     setDestravadoId(null);
   }, []);
   const selecionarTrecho = useCallback((id: string | null) => {
     setSelecionadoTrechoId(id);
-    if (id) setSelecionadoId(null);
+    if (id) { setSelecionadoId(null); setSelecionadaLinhaId(null); }
   }, []);
 
   const onToggleCamada = useCallback((id: string) => {
@@ -446,6 +453,39 @@ export function App() {
     setEstado((e) => ({ ...e, projeto: novo }));
     setSalvo(false);
   }, []);
+
+  // ── Ferramenta Linha (cerca, caminho, córrego…) ─────────────────────────
+  const aoPontoLinha = useCallback((p: LatLng) => {
+    setRascunhoLinha((r) => [...r, p]);
+  }, []);
+  const concluirLinha = useCallback(() => {
+    if (!projeto) return;
+    const r = adicionarLinhaLivre(projeto, rascunhoLinha, estiloLinhaNova);
+    setRascunhoLinha([]);
+    if (!r) return; // menos de 2 vértices distintos: descarta
+    atualizar(r.projeto);
+    setModo("selecionar");
+    setSelecionadoId(null);
+    setSelecionadoTrechoId(null);
+    setSelecionadaLinhaId(r.id);
+  }, [projeto, rascunhoLinha, estiloLinhaNova, atualizar]);
+
+  // Enter conclui; Backspace desfaz o último vértice (só no modo Linha).
+  useEffect(() => {
+    if (modo !== "linha") return;
+    const onKey = (e: KeyboardEvent) => {
+      const alvo = e.target as HTMLElement | null;
+      if (alvo && /^(INPUT|TEXTAREA|SELECT)$/.test(alvo.tagName)) return;
+      if (e.key === "Enter") { e.preventDefault(); concluirLinha(); }
+      else if (e.key === "Backspace") { e.preventDefault(); setRascunhoLinha((r) => r.slice(0, -1)); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [modo, concluirLinha]);
+  // Saiu do modo Linha: descarta o traçado em andamento.
+  useEffect(() => {
+    if (modo !== "linha") setRascunhoLinha([]);
+  }, [modo]);
 
   // ── Correção de coordenada BDGD ──────────────────────────────────────────
 
@@ -1171,6 +1211,8 @@ export function App() {
         setMostrarRede(false);
         setSelecionadoId(null);
         setSelecionadoTrechoId(null);
+        setSelecionadaLinhaId(null);
+        setRascunhoLinha([]);
         setModoSelecaoPrancha(false);
         setModoDesenharAreaBdgd(false);
         setBboxPendente(null);
@@ -1541,6 +1583,20 @@ export function App() {
                 <span className="tv-icon">⊕</span>
                 <span className="tv-label">Dividir{longos.length ? ` ${longos.length}` : ""}</span>
               </button>
+              <button
+                className={`tv-btn${modo === "linha" ? " active" : ""}`}
+                onClick={() => {
+                  setLigarDeId(null);
+                  selecionarPonto(null);
+                  selecionarTrecho(null);
+                  setSelecionadaLinhaId(null);
+                  setModo(modo === "linha" ? "selecionar" : "linha");
+                }}
+                title="Desenhar linha (cerca, caminho, córrego…)"
+              >
+                <span className="tv-icon">〰</span>
+                <span className="tv-label">Linha</span>
+              </button>
               <div className="tv-sep" />
               </>
               )}
@@ -1653,6 +1709,12 @@ export function App() {
           selecionadoId={modo === "inserir" ? inserirRefId : selecionadoId}
           selecionadoTrechoId={selecionadoTrechoId}
           modo={modo}
+          rascunhoLinha={rascunhoLinha}
+          corRascunhoLinha={infoEstiloLinha(estiloLinhaNova).cor}
+          selecionadaLinhaId={selecionadaLinhaId}
+          onSelecionarLinha={setSelecionadaLinhaId}
+          onLinhaPonto={aoPontoLinha}
+          onLinhaConcluir={concluirLinha}
           ligarDeId={ligarDeId}
           chaveEnquadramento={chaveEnq}
           onSelecionar={selecionarPonto}
@@ -1737,6 +1799,27 @@ export function App() {
               ))}
             </select>
             <button className="btn btn-mini" onClick={() => setModo("selecionar")}>
+              Sair (Esc)
+            </button>
+          </div>
+        )}
+
+        {modo === "linha" && (
+          <div className="modo-bar">
+            <span>
+              {rascunhoLinha.length === 0
+                ? "Linha: clique no mapa para começar"
+                : `Linha: ${rascunhoLinha.length} vértice${rascunhoLinha.length > 1 ? "s" : ""} · Enter ou duplo clique conclui · Backspace desfaz`}
+            </span>
+            <select value={estiloLinhaNova} onChange={(e) => setEstiloLinhaNova(e.target.value as EstiloLinha)}>
+              {ESTILOS_LINHA.map((e) => (
+                <option key={e.id} value={e.id}>{e.nome}</option>
+              ))}
+            </select>
+            <button className="btn btn-mini" onClick={concluirLinha} disabled={rascunhoLinha.length < 2}>
+              Concluir
+            </button>
+            <button className="btn btn-mini" onClick={() => { setRascunhoLinha([]); setModo("selecionar"); }}>
               Sair (Esc)
             </button>
           </div>
@@ -1970,6 +2053,19 @@ export function App() {
               setSelecionadoTrechoId(null);
             }}
             onFechar={() => setSelecionadoTrechoId(null)}
+          />
+        )}
+
+        {selecionadaLinha && projeto && !levantamento && (
+          <PainelLinha
+            key={selecionadaLinha.id}
+            linha={selecionadaLinha}
+            onEditar={(patch) => atualizar(editarLinhaLivre(projeto, selecionadaLinha.id, patch))}
+            onExcluir={() => {
+              atualizar(removerLinhaLivre(projeto, selecionadaLinha.id));
+              setSelecionadaLinhaId(null);
+            }}
+            onFechar={() => setSelecionadaLinhaId(null)}
           />
         )}
 
