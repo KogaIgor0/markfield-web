@@ -66,7 +66,8 @@ function tabelaEstilos(): string {
   let out = rec(0, "TABLE") + rec(2, "STYLE") + rec(70, 2);
   for (const nome of ["STANDARD", ESTILO_TEXTO]) {
     out += rec(0, "STYLE") + rec(2, nome) + rec(70, 0) + rec(40, "0.0") + rec(41, "1.0") + rec(50, "0.0") +
-      rec(71, 0) + rec(42, "2.5") + rec(3, FONTE_TEXTO) + rec(4, "");
+      rec(71, 0) + rec(42, "2.5") + rec(3, FONTE_TEXTO) + rec(4, "") +
+      rec(1001, "ACAD") + rec(1000, "Arial") + rec(1071, 0);
   }
   return out + rec(0, "ENDTAB");
 }

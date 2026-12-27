@@ -585,6 +585,20 @@ export function svgParaDxf(svg: Element, _op: OpcoesSvgDxf = {}): string {
           if (typeof f === "function") wSvg = f.call(el) * fatorEscala(m);
         } catch { /* sem medida: mantém largura 1 */ }
         const fl = fatorLarguraTexto(txtDxf, h, wSvg);
+        // Texto dentro de balão/pílula: justificação "Ajustar" (72=5) — o CAD estica/comprime o texto
+        // para ocupar EXATAMENTE a largura medida na prancha, qualquer que seja a fonte que ele use
+        // (se o Arial não carregar e entrar uma fonte SHX mais larga, o texto não vaza da caixa).
+        const caixa = cam === "MF_BALAO" || cam === "MF_VAOS";
+        if (caixa && wSvg && wSvg > 0.5) {
+          const dx = Math.cos((rot * Math.PI) / 180), dy = Math.sin((rot * Math.PI) / 180);
+          const a0 = halign === 1 ? wSvg / 2 : halign === 2 ? wSvg : 0;
+          const x0 = px - dx * a0, y0 = fy(py) - dy * a0;
+          ent += rec(0, "TEXT") + rec(8, cam) + rec(62, cor) + rec(7, ESTILO_TEXTO) +
+            rec(10, nn(x0)) + rec(20, nn(y0)) + rec(30, "0.0") +
+            rec(40, nn(h)) + rec(41, "1.0") + rec(1, txtDxf) + rec(50, nn(rot)) + rec(72, 5) +
+            rec(11, nn(x0 + dx * wSvg)) + rec(21, nn(y0 + dy * wSvg)) + rec(31, "0.0");
+          return;
+        }
         ent += rec(0, "TEXT") + rec(8, cam) + rec(62, cor) + rec(7, ESTILO_TEXTO) +
           rec(10, nn(px)) + rec(20, nn(fy(py))) + rec(30, "0.0") +
           rec(40, nn(h)) + rec(41, nn(fl)) + rec(1, txtDxf) + rec(50, nn(rot)) + rec(72, halign) +
@@ -613,7 +627,8 @@ export function svgParaDxf(svg: Element, _op: OpcoesSvgDxf = {}): string {
   let stTab = rec(0, "TABLE") + rec(2, "STYLE") + rec(70, 2);
   for (const nome of ["STANDARD", ESTILO_TEXTO]) {
     stTab += rec(0, "STYLE") + rec(2, nome) + rec(70, 0) + rec(40, "0.0") + rec(41, "1.0") + rec(50, "0.0") +
-      rec(71, 0) + rec(42, "2.5") + rec(3, FONTE_TEXTO) + rec(4, "");
+      rec(71, 0) + rec(42, "2.5") + rec(3, FONTE_TEXTO) + rec(4, "") +
+      rec(1001, "ACAD") + rec(1000, "Arial") + rec(1071, 0);
   }
   stTab += rec(0, "ENDTAB");
 
