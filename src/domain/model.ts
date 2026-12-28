@@ -537,6 +537,11 @@ export interface Trecho {
    */
   tipoCabo?: string;
   /**
+   * Posição LIVRE do rótulo do vão (condutor, metros e espaçadores) na prancha: deslocamento, em mm
+   * de PAPEL, em relação à posição padrão (meio do vão). Ausente = posição automática.
+   */
+  rotuloOffset?: { dx: number; dy: number };
+  /**
    * Número de fases do trecho: 1 (monofásico), 2 (bifásico) ou 3 (trifásico).
    * Ausente = 3 (trifásico — padrão de tronco). Determina a quantidade de
    * para-raios (1 por fase), tipo de seccionadora (tripolar/unipolar) e o

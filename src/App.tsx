@@ -2402,6 +2402,7 @@ export function App() {
           materiais={materiais}
           onFechar={() => setMostrarPrancha(false)}
           onEditarPonto={(id, patch) => atualizar(editarPonto(projeto, id, patch))}
+          onEditarTrecho={(id, patch) => atualizar(editarTrecho(projeto, id, patch))}
           onEditarMarcaCerca={(lid, mid, patch) => atualizar(editarMarcaCerca(projeto, lid, mid, patch))}
           onEditarDados={(d) => atualizar(editarDadosPrancha(projeto, d))}
           onEscolherReferencia={() => { setMostrarPrancha(false); setModo("referencia"); }}

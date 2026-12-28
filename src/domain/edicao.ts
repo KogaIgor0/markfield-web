@@ -193,7 +193,7 @@ export function removerTrecho(projeto: Projeto, id: string): Projeto {
 }
 
 export type PatchTrecho = Partial<
-  Pick<Trecho, "classe" | "observacao" | "tipoCabo" | "tracaoReduzida" | "fases" | "tipoRede">
+  Pick<Trecho, "classe" | "observacao" | "tipoCabo" | "tracaoReduzida" | "fases" | "tipoRede" | "rotuloOffset">
 >;
 
 /**

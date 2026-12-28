@@ -11,7 +11,7 @@ import { quebrarObservacao } from "../domain/observacao";
 import { posicaoTextoPonto } from "../domain/posicaoTexto";
 import { trechoEhExistente } from "../domain/trechos";
 import { angulosDaRede } from "../domain/angulos";
-import type { PatchPonto } from "../domain/edicao";
+import type { PatchPonto, PatchTrecho } from "../domain/edicao";
 import type { RedeEsforcos } from "../domain/esforco";
 import type { ResumoMateriais } from "../domain/materiais";
 import { ESRI_MAXZOOM } from "../config";
@@ -61,6 +61,8 @@ interface Props {
   onFechar: () => void;
   /** Persiste edições de ponto (ex.: posição do balão) para sobreviver à navegação. */
   onEditarPonto?: (id: string, patch: PatchPonto) => void;
+  /** Persiste o deslocamento do rótulo de um vão (arrastado na prancha). */
+  onEditarTrecho?: (id: string, patch: PatchTrecho) => void;
   /** Persiste a posição de um seccionamento/aterramento da cerca (arrastado na prancha). */
   onEditarMarcaCerca?: (linhaId: string, marcaId: string, patch: Partial<Pick<MarcaCerca, "pos" | "sim">>) => void;
   /** Grava os dados do carimbo (cliente, obra, responsável, concessionária, logotipo). */
@@ -76,12 +78,12 @@ type EscalaModo = "auto" | number;
 /** Pixels CSS por milímetro (padrão CSS: 96 px/inch, 1 inch = 25,4 mm). */
 const MM_TO_PX = 96 / 25.4;
 
-export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, onFechar, onEditarPonto, onEditarMarcaCerca, onEditarDados, onEscolherReferencia, areaBdgd }: Props) {
+export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, onFechar, onEditarPonto, onEditarTrecho, onEditarMarcaCerca, onEditarDados, onEscolherReferencia, areaBdgd }: Props) {
   const [dadosAberto, setDadosAberto] = useState(false);
   /** null = folha da planta; número = página da memória de cálculo (0-based). */
   const [pagCalc, setPagCalc] = useState<number | null>(null);
   // Arrasto da EXTREMIDADE da linha dos equipamentos (chave/para-raios/aterramento).
-  type ChaveArr = "ch" | "pr" | "at" | "bal" | "esf" | "num";
+  type ChaveArr = "ch" | "pr" | "at" | "bal" | "esf" | "num" | "vao";
   const [arrasto, setArrasto] = useState<{ id: string; key: ChaveArr; dx: number; dy: number } | null>(null);
   /** Depois de arrastar, o navegador ainda dispara um "click" — ignora-o (não deve girar o balão). */
   const ignorarClique = useRef(false);
@@ -110,7 +112,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
     // Equipamento: a ponta da linha vai para o ponteiro. Balão: o centro acompanha o MOVIMENTO do ponteiro.
     const p0 = paraPapel(ev.clientX, ev.clientY);
     const alvo = (r: [number, number]): { dx: number; dy: number } =>
-      (key === "bal" || key === "esf" || key === "num") && ini && p0
+      (key === "bal" || key === "esf" || key === "num" || key === "vao") && ini && p0
         ? { dx: ini.dx + (r[0] - p0[0]), dy: ini.dy + (r[1] - p0[1]) }
         : { dx: r[0] - ox, dy: r[1] - oy };
     const mover = (e: PointerEvent) => {
@@ -128,6 +130,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
         if (key === "bal") onEditarPonto?.(pid, { balaoOffset: t });
         else if (key === "esf") onEditarPonto?.(pid, { esforcoOffset: t });
         else if (key === "num") onEditarPonto?.(pid, { numeroOffset: t });
+        else if (key === "vao") onEditarTrecho?.(pid, { rotuloOffset: t });
         else onEditarPonto?.(pid, { posEquip: { ...(atual ?? {}), [key]: t } });
         ignorarClique.current = true;
         setTimeout(() => { ignorarClique.current = false; }, 0);
@@ -1491,6 +1494,7 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                 const [ax2, ay2] = toSvg(de.wgs84);
                 const [bx2, by2] = toSvg(a.wgs84);
                 const fases = t.fases ?? 3;
+                const offVao = arrasto && arrasto.id === t.id && arrasto.key === "vao" ? { dx: arrasto.dx, dy: arrasto.dy } : t.rotuloOffset;
                 // Rede EXISTENTE: só o texto do condutor (se informado), sem pílula — DIS-NOR-012 Anexo VIII.
                 if (trechoEhExistente(t, porId)) {
                   if (!t.tipoCabo) return null;
@@ -1499,6 +1503,9 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                       key={`tv-${t.id}`}
                       ax={ax2} ay={ay2} bx={bx2} by={by2}
                       texto={rotuloCondutor(t.tipoCabo, fases)}
+                      offset={offVao}
+                      onPointerDown={(ev) => iniciarArrasto(ev, t.id, "vao", 0, 0, undefined, offVao ?? { dx: 0, dy: 0 })}
+                      onReset={() => onEditarTrecho?.(t.id, { rotuloOffset: undefined })}
                     />
                   );
                 }
@@ -1512,6 +1519,9 @@ export function PranchaView({ projeto, esforcos, rotulosEstrutura, materiais, on
                     fases={fases}
                     distM={Math.round(distM)}
                     nEsp={nEsp}
+                    offset={offVao}
+                    onPointerDown={(ev) => iniciarArrasto(ev, t.id, "vao", 0, 0, undefined, offVao ?? { dx: 0, dy: 0 })}
+                    onReset={() => onEditarTrecho?.(t.id, { rotuloOffset: undefined })}
                   />
                 );
               })}
@@ -2239,10 +2249,13 @@ function BalaoPosto({
  * - Distância em metros + contagem de espaçadores abaixo da linha
  */
 function TrechoVao({
-  ax, ay, bx, by, cabo, fases, distM, nEsp,
+  ax, ay, bx, by, cabo, fases, distM, nEsp, offset, onPointerDown, onReset,
 }: {
   ax: number; ay: number; bx: number; by: number;
   cabo: string; fases: 1 | 2 | 3; distM: number; nEsp: number;
+  offset?: { dx: number; dy: number };
+  onPointerDown?: (ev: React.PointerEvent) => void;
+  onReset?: () => void;
 }) {
   const mx = (ax + bx) / 2;
   const my = (ay + by) / 2;
@@ -2259,7 +2272,15 @@ function TrechoVao({
   const bh = 3.2;
 
   return (
-    <g data-camada="MF_VAOS" transform={`rotate(${angle}, ${mx}, ${my})`}>
+    <g transform={offset ? `translate(${offset.dx}, ${offset.dy})` : undefined}>
+    <g
+      data-camada="MF_VAOS"
+      transform={`rotate(${angle}, ${mx}, ${my})`}
+      style={{ cursor: "move" }}
+      onPointerDown={onPointerDown}
+      onDoubleClick={onReset}
+    >
+      <title>Arraste para mover o texto do vão · duplo clique: posição padrão</title>
       {/* Label do cabo: acima da linha, próximo (offset 3 mm) */}
       <rect
         x={mx - bw / 2} y={my - 3 - bh}
@@ -2283,21 +2304,38 @@ function TrechoVao({
         {nu ? `${distM} m` : `${distM} m  (${nEsp} espaçadores)`}
       </text>
     </g>
+    </g>
   );
 }
 
 /** Rede EXISTENTE: descrição do condutor ao longo do trecho, texto simples (sem pílula) — norma p.79/94. */
-function TrechoTextoExistente({ ax, ay, bx, by, texto }: { ax: number; ay: number; bx: number; by: number; texto: string }) {
+function TrechoTextoExistente({
+  ax, ay, bx, by, texto, offset, onPointerDown, onReset,
+}: {
+  ax: number; ay: number; bx: number; by: number; texto: string;
+  offset?: { dx: number; dy: number };
+  onPointerDown?: (ev: React.PointerEvent) => void;
+  onReset?: () => void;
+}) {
   const mx = (ax + bx) / 2;
   const my = (ay + by) / 2;
   let angle = (Math.atan2(by - ay, bx - ax) * 180) / Math.PI;
   if (angle > 90) angle -= 180;
   if (angle < -90) angle += 180;
   return (
-    <g data-camada="MF_TEXTO_EXISTENTE" transform={`rotate(${angle}, ${mx}, ${my})`}>
-      <text x={mx} y={my - 1.6} fontSize={2} textAnchor="middle" fill="#000" fontFamily="Arial, sans-serif">
-        {texto}
-      </text>
+    <g transform={offset ? `translate(${offset.dx}, ${offset.dy})` : undefined}>
+      <g
+        data-camada="MF_TEXTO_EXISTENTE"
+        transform={`rotate(${angle}, ${mx}, ${my})`}
+        style={{ cursor: "move" }}
+        onPointerDown={onPointerDown}
+        onDoubleClick={onReset}
+      >
+        <title>Arraste para mover o texto · duplo clique: posição padrão</title>
+        <text x={mx} y={my - 1.6} fontSize={2} textAnchor="middle" fill="#000" fontFamily="Arial, sans-serif">
+          {texto}
+        </text>
+      </g>
     </g>
   );
 }
