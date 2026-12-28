@@ -223,3 +223,38 @@ describe("padrão de entrada — lista de cargas no .mkf", () => {
     expect(q.padrao?.cargas?.itens?.[0]).toEqual({ id: "i1", tipo: "motor", qtd: 2, cv: 1, trifasico: true });
   });
 });
+
+import { semDadosBdgd } from "./prancha";
+describe("BDGD é só consulta: não fica no projeto", () => {
+  const L = (lat: number) => ({ lat, lng: -49 });
+  const area = {
+    bbox: { norte: -20, sul: -20.1, leste: -49, oeste: -49.1 },
+    postesBdgd: [{ wgs84: L(-20.01) }, { wgs84: L(-20.02), manual: true }],
+    segmentosMT: [{ de: L(-20.01), ate: L(-20.02) }],
+    trafos: [{ wgs84: L(-20.03), label: "TR" }],
+  };
+  it("semDadosBdgd descarta o capturado e mantém bbox e itens manuais", () => {
+    const r = semDadosBdgd(area)!;
+    expect(r.bbox).toEqual(area.bbox);
+    expect(r.postesBdgd).toHaveLength(1);
+    expect(r.postesBdgd[0].manual).toBe(true);
+    expect(r.segmentosMT).toHaveLength(0);
+    expect(r.trafos).toHaveLength(0);
+  });
+  it("sem bbox nem itens manuais não sobra área", () => {
+    expect(semDadosBdgd({ postesBdgd: [{ wgs84: L(-20) }], segmentosMT: [], trafos: [] })).toBeUndefined();
+    expect(semDadosBdgd(undefined)).toBeUndefined();
+  });
+  it("gravar e reabrir o .mkf não leva dados da BDGD", () => {
+    const p = { ...projetoVazio("t"), areaBdgd: area };
+    const { manifestJson, projetoJson } = serializarMkf(montarMkf(p, "teste"));
+    const salvo = JSON.parse(projetoJson);
+    expect(salvo.areaBdgd.segmentosMT).toHaveLength(0);
+    expect(salvo.areaBdgd.trafos).toHaveLength(0);
+    // projeto ANTIGO (com BDGD capturada) ao abrir já vem limpo
+    const antigo = JSON.stringify({ ...JSON.parse(JSON.stringify(p)), schemaVersion: 1 });
+    const lido = lerMkf(manifestJson, antigo).projeto;
+    expect(lido.areaBdgd?.segmentosMT).toHaveLength(0);
+    expect(lido.areaBdgd?.postesBdgd).toHaveLength(1);
+  });
+});

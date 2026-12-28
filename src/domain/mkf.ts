@@ -15,6 +15,7 @@
  */
 
 import { normalizarTipoPonto, type Ponto, type Projeto } from "./model";
+import { semDadosBdgd } from "./prancha";
 
 /** Versão atual do contrato .mkf. Incrementar exige migração + alinhar com o app. */
 export const MKF_VERSION = "1.0.0" as const;
@@ -43,8 +44,16 @@ export function montarMkf(projeto: Projeto, geradoPor: string): MkfPayload {
       geradoPor,
       geradoEm: new Date().toISOString(),
     },
-    projeto,
+    projeto: comAreaSemBdgd(projeto),
   };
+}
+
+/** BDGD é só consulta: remove do projeto qualquer dado capturado da BDGD (ver `semDadosBdgd`). */
+function comAreaSemBdgd(projeto: Projeto): Projeto {
+  if (!projeto.areaBdgd) return projeto;
+  const { areaBdgd, ...resto } = projeto;
+  const limpa = semDadosBdgd(areaBdgd);
+  return (limpa ? { ...resto, areaBdgd: limpa } : resto) as Projeto;
 }
 
 /** Serializa o payload para os textos de manifest.json e projeto.json. */
@@ -93,6 +102,11 @@ export function lerMkf(manifestJson: string, projetoJson: string): MkfPayload {
         (projeto as { schemaVersion?: unknown }).schemaVersion,
       )}`,
     );
+  }
+  const limpo = comAreaSemBdgd(projeto);
+  if (limpo !== projeto) {
+    delete (projeto as { areaBdgd?: unknown }).areaBdgd;
+    if (limpo.areaBdgd) projeto.areaBdgd = limpo.areaBdgd;
   }
   // Adendo v1.1.8: `pontos[].tipo` desconhecido vira "generico" — o ponto NUNCA
   // é descartado e o valor original é guardado para o re-export.

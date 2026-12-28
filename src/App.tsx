@@ -55,7 +55,7 @@ import { PranchaView } from "./ui/PranchaView";
 import { NovoProjetoModal } from "./ui/NovoProjetoModal";
 import { criarProjetoDeLevantamento, definirPacote, ehLevantamento, nomeTipoProjeto, semPacote, type PacoteProjeto } from "./domain/pacote";
 import { BDGD_CAMADAS_PADRAO, type BdgdCarregamentoResultado } from "./map/bdgd";
-import { corrigirElementoAreaBdgd } from "./domain/prancha";
+import { corrigirElementoAreaBdgd, semDadosBdgd } from "./domain/prancha";
 import type { FeatureCollection } from "geojson";
 import { comporEstrutura, separarEstrutura } from "./domain/estruturas-catalogo";
 import {
@@ -190,7 +190,8 @@ export function App() {
   const [statsOverture, setStatsOverture] = useState<OvertureStats | null>(null);
   const [voarPara, setVoarPara] = useState<MapAlvo | null>(null);
   const [trafosData, setTrafosData] = useState<FeatureCollection | null>(null);
-  const [capturarContextoBdgdTrigger, setCapturarContextoBdgdTrigger] = useState(0);
+  /** Captura da BDGD para o projeto DESLIGADA (BDGD é só consulta/visualização no mapa). */
+  const capturarContextoBdgdTrigger = 0;
   /** Elemento da snapshot (areaBdgd) clicado pelo usuário — poste ou trafo existente capturado. */
   const [selecionadoExistente, setSelecionadoExistente] = useState<{ tipo: "poste" | "trafo"; idx: number } | null>(null);
   /** True enquanto o usuário está a escolher a nova posição de um elemento existente no mapa. */
@@ -433,11 +434,7 @@ export function App() {
       setBdgdErro(resultado.erro ?? "Erro ao carregar BDGD.");
     } else {
       setBdgdCarregado(true);
-      // Captura contexto BDGD assim que carrega — enquanto o mapa está visível
-      // e as tiles acabaram de renderizar. Isso garante que ao abrir a prancha
-      // o dado já está disponível, sem depender do queryRenderedFeatures no momento
-      // em que a prancha cobre o mapa.
-      setCapturarContextoBdgdTrigger((v) => v + 1);
+      // BDGD é só consulta/visualização no mapa: NÃO é capturada para dentro do projeto.
     }
   }, []);
 
@@ -445,8 +442,7 @@ export function App() {
   const onBboxPranchaConfirmado = useCallback((bbox: [number,number,number,number]) => {
     setCapturaBboxPrancha(bbox);
     setModoSelecaoPrancha(false);
-    setCapturarContextoBdgdTrigger((v) => v + 1);
-    // Abre a prancha depois da captura
+    // Abre a prancha
     setSelecionadoId(null);
     setSelecionadoTrechoId(null);
     setMostrarMateriais(false);
@@ -497,9 +493,8 @@ export function App() {
    * Quando BDGD é capturado pelo mapa, persiste no projeto (.mkf) como areaBdgd.
    * Permite restaurar os dados ao reabrir o arquivo sem recapturar.
    */
-  const onAreaBdgdCapturada = useCallback((area: AreaBdgd) => {
-    if (projeto) atualizar({ ...projeto, areaBdgd: area });
-  }, [projeto, atualizar]);
+  // (Desligado: BDGD é só consulta — nada capturado é gravado no projeto.)
+  const onAreaBdgdCapturada = useCallback((_area: AreaBdgd) => { /* não grava */ }, []);
 
   /**
    * Usuário definiu o bbox da área do projeto arrastando no mapa.
@@ -524,8 +519,6 @@ export function App() {
       trafos: existente?.trafos ?? [],
     };
     atualizar({ ...projeto, areaBdgd: novaArea });
-    // Dispara captura BDGD imediatamente (tiles já carregados na tela)
-    setCapturarContextoBdgdTrigger((v) => v + 1);
   }, [projeto, bboxPendente, atualizar]);
 
   /** Descarta o bbox pendente e volta ao modo de desenho. */
@@ -1783,7 +1776,7 @@ export function App() {
           onCorrigirPosicaoEscolhida={onCorrigirPosicaoEscolhida}
           bdgdDeltaAplicado={bdgdDeltaAplicado}
           bdgdCorrecoesPostes={bdgdCorrecoesPostes.length > 0 ? bdgdCorrecoesPostes : null}
-          areaBdgd={projeto?.areaBdgd ?? null}
+          areaBdgd={semDadosBdgd(projeto?.areaBdgd) ?? null}
           modoDesenharAreaBdgd={modoDesenharAreaBdgd}
           onAreaBdgdBboxDefinido={onAreaBdgdBboxDefinido}
           modoInserirExistente={modoInserirExistente}
@@ -2407,7 +2400,7 @@ export function App() {
           onEditarMarcaCerca={(lid, mid, patch) => atualizar(editarMarcaCerca(projeto, lid, mid, patch))}
           onEditarDados={(d) => atualizar(editarDadosPrancha(projeto, d))}
           onEscolherReferencia={() => { setMostrarPrancha(false); setModo("referencia"); }}
-          areaBdgd={projeto?.areaBdgd}
+          areaBdgd={semDadosBdgd(projeto?.areaBdgd)}
         />
       )}
 

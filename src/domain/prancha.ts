@@ -40,6 +40,21 @@ function distGraus(a: LatLng, b: LatLng): number {
 }
 
 /**
+ * BDGD é SÓ CONSULTA/VISUALIZAÇÃO no mapa: nada dela fica no projeto nem sai na prancha (PDF/DXF).
+ * Mantém só o retângulo da área da prancha (`bbox`) e os elementos que o PRÓPRIO usuário inseriu à mão
+ * (`manual`). Tudo que foi capturado da BDGD (projetos antigos) é descartado. Devolve `undefined`
+ * quando não sobra nada.
+ */
+export function semDadosBdgd(area: AreaBdgd | undefined | null): AreaBdgd | undefined {
+  if (!area) return undefined;
+  const postesBdgd = (area.postesBdgd ?? []).filter((p) => p.manual === true);
+  const segmentosMT = (area.segmentosMT ?? []).filter((s) => s.manual === true);
+  const trafos = (area.trafos ?? []).filter((t) => t.manual === true);
+  if (!area.bbox && postesBdgd.length + segmentosMT.length + trafos.length === 0) return undefined;
+  return { ...(area.bbox ? { bbox: area.bbox } : {}), postesBdgd, segmentosMT, trafos };
+}
+
+/**
  * Retorna o transformador mais próximo de `fonteWgs84` dentro da área BDGD.
  * Usado pela prancha para escolher o "trafo de referência" quando há vários.
  */
