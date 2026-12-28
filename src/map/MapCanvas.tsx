@@ -133,6 +133,7 @@ const SRC = {
   guiaLabel: "mkf-guia-label",
   rascunho: "mkf-rascunho",
   marcas: "mkf-marcas-cerca",
+  editLinha: "mkf-edit-linha",
 } as const;
 const LYR = {
   linhas: "mkf-linhas",
@@ -158,7 +159,35 @@ const LYR = {
   rascunhoLinha: "mkf-rascunho-linha",
   rascunhoPts: "mkf-rascunho-pts",
   marcas: "mkf-marcas-cerca",
+  editLinhaPrev: "mkf-edit-linha-prev",
+  editLinhaMeio: "mkf-edit-linha-meio",
+  editLinhaVert: "mkf-edit-linha-vert",
 } as const;
+
+/** Alças de edição de uma linha: pré-visualização do traçado + vértices (v) + pontos médios (m). */
+function dadosEdicaoLinha(caminho: LatLng[] | null): FeatureCollection {
+  const feats: Feature[] = [];
+  if (caminho && caminho.length >= 2) {
+    feats.push({ type: "Feature", properties: { kind: "prev" }, geometry: { type: "LineString", coordinates: caminho.map((c) => [c.lng, c.lat]) } });
+    caminho.forEach((c, i) => {
+      feats.push({ type: "Feature", properties: { kind: "v", i }, geometry: { type: "Point", coordinates: [c.lng, c.lat] } });
+      if (i + 1 < caminho.length) {
+        const d = caminho[i + 1];
+        feats.push({ type: "Feature", properties: { kind: "m", i }, geometry: { type: "Point", coordinates: [(c.lng + d.lng) / 2, (c.lat + d.lat) / 2] } });
+      }
+    });
+  }
+  return { type: "FeatureCollection", features: feats };
+}
+
+/** Mostra as alças da linha selecionada (só no modo selecionar, sem estar marcando seccionamento/aterramento). */
+function atualizarAlcasLinha(map: maplibregl.Map, p: MapCanvasProps) {
+  const src = map.getSource(SRC.editLinha) as maplibregl.GeoJSONSource | undefined;
+  if (!src) return;
+  const ativo = p.selecionadaLinhaId && p.modo === "selecionar" && !p.modoMarcaCerca && !p.modoSelecaoPrancha && p.projeto;
+  const l = ativo ? p.projeto!.linhasLivres.find((x) => x.id === p.selecionadaLinhaId) : undefined;
+  src.setData(dadosEdicaoLinha(l ? l.caminho : null));
+}
 
 function esc(s: unknown): string {
   return String(s ?? "").replace(
@@ -226,6 +255,8 @@ interface MapCanvasProps {
   modoMarcaCerca?: "seccionamento" | "aterramento" | null;
   onMarcaCerca?: (clique: LatLng) => void;
   onSelecionarLinha?: (id: string | null) => void;
+  /** Vértices da linha selecionada arrastados/incluídos/excluídos no mapa: novo traçado completo. */
+  onEditarCaminhoLinha?: (id: string, caminho: LatLng[]) => void;
   onLinhaPonto?: (wgs84: LatLng) => void;
   onLinhaConcluir?: () => void;
   onMoverPonto?: (id: string, wgs84: LatLng) => void;
@@ -624,6 +655,58 @@ export function MapCanvas(props: MapCanvasProps) {
       propsRef.current.onSelecionar?.(id);
     });
 
+    // ── Edição de vértices da linha livre selecionada ────────────────────────
+    // Arrastar um vértice move; arrastar um ponto médio cria um vértice novo; duplo clique no vértice exclui.
+    let edicao: { id: string; idx: number; caminho: LatLng[]; mudou: boolean } | null = null;
+    const caminhoSel = () => {
+      const pr = propsRef.current;
+      return pr.projeto?.linhasLivres.find((x) => x.id === pr.selecionadaLinhaId);
+    };
+    const onMoveEdicao = (e: maplibregl.MapMouseEvent) => {
+      if (!edicao) return;
+      edicao.mudou = true;
+      edicao.caminho[edicao.idx] = { lat: e.lngLat.lat, lng: e.lngLat.lng };
+      (map.getSource(SRC.editLinha) as maplibregl.GeoJSONSource | undefined)?.setData(dadosEdicaoLinha(edicao.caminho));
+    };
+    const onUpEdicao = () => {
+      map.off("mousemove", onMoveEdicao);
+      map.getCanvas().style.cursor = "";
+      const ed = edicao;
+      edicao = null;
+      if (ed?.mudou) propsRef.current.onEditarCaminhoLinha?.(ed.id, ed.caminho);
+    };
+    const iniciarEdicao = (e: maplibregl.MapLayerMouseEvent, meio: boolean) => {
+      const l = caminhoSel();
+      const i = e.features?.[0]?.properties?.i as number | undefined;
+      if (!l || i === undefined) return;
+      e.preventDefault(); // não deixa o mapa arrastar
+      const caminho = l.caminho.map((c) => ({ ...c }));
+      let idx = i;
+      let mudou = false;
+      if (meio) {
+        caminho.splice(i + 1, 0, { lat: e.lngLat.lat, lng: e.lngLat.lng });
+        idx = i + 1;
+        mudou = true;
+      }
+      edicao = { id: l.id, idx, caminho, mudou };
+      map.getCanvas().style.cursor = "grabbing";
+      map.on("mousemove", onMoveEdicao);
+      map.once("mouseup", onUpEdicao);
+    };
+    map.on("mousedown", LYR.editLinhaVert, (e) => iniciarEdicao(e, false));
+    map.on("mousedown", LYR.editLinhaMeio, (e) => iniciarEdicao(e, true));
+    map.on("dblclick", LYR.editLinhaVert, (e) => {
+      const l = caminhoSel();
+      const i = e.features?.[0]?.properties?.i as number | undefined;
+      e.preventDefault(); // sem zoom
+      if (!l || i === undefined || l.caminho.length <= 2) return;
+      propsRef.current.onEditarCaminhoLinha?.(l.id, l.caminho.filter((_, k) => k !== i));
+    });
+    for (const lyr of [LYR.editLinhaVert, LYR.editLinhaMeio]) {
+      map.on("mouseenter", lyr, () => { if (!edicao) map.getCanvas().style.cursor = "grab"; });
+      map.on("mouseleave", lyr, () => { if (!edicao) map.getCanvas().style.cursor = ""; });
+    }
+
     // Preview elástico no modo ligar e no modo inserir segmento MT existente.
     map.on("mousemove", (e) => {
       const src = map.getSource(SRC.preview) as maplibregl.GeoJSONSource | undefined;
@@ -973,7 +1056,8 @@ export function MapCanvas(props: MapCanvasProps) {
       const cor = propsRef.current.modoRede ? COR_PAPEL : COR_TIPO;
       desenharProjeto(map, projeto, fc, cor, Boolean(propsRef.current.modoRede));
       aplicarSelecao(map, propsRef.current.selecionadoId ?? null);
-      aplicarSelecaoTrecho(map, propsRef.current.selecionadoTrechoId ?? null);
+      aplicarSelecaoTrecho(map, propsRef.current.selecionadaLinhaId ?? propsRef.current.selecionadoTrechoId ?? null);
+      atualizarAlcasLinha(map, propsRef.current);
       if (map.getLayer(LYR.fotos)) {
         map.setLayoutProperty(
           LYR.fotos,
@@ -1008,6 +1092,13 @@ export function MapCanvas(props: MapCanvasProps) {
     if (!map) return;
     aplicarSelecao(map, selecionadoId ?? null);
   }, [selecionadoId]);
+
+  // Alças (vértices) da linha selecionada.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !prontoRef.current) return;
+    atualizarAlcasLinha(map, propsRef.current);
+  }, [projeto, selecionadaLinhaId, modo, modoMarcaCerca, props.modoSelecaoPrancha]);
 
   // Destaque do trecho selecionado.
   useEffect(() => {
@@ -2524,6 +2615,7 @@ function desenharProjeto(
   map.addSource(SRC.estaiSim, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
   map.addSource(SRC.guiaLinha, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
   map.addSource(SRC.guiaLabel, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+  map.addSource(SRC.editLinha, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
 
   // Destaque do trecho selecionado (linha grossa por baixo).
   map.addLayer({
@@ -2810,6 +2902,29 @@ function desenharProjeto(
       "circle-stroke-width": 2,
       "circle-stroke-color": "#ffffff",
     },
+  });
+
+  // Edição de linha livre: traçado em edição (tracejado), pontos médios (incluir vértice) e vértices (mover).
+  map.addLayer({
+    id: LYR.editLinhaPrev,
+    type: "line",
+    source: SRC.editLinha,
+    filter: ["==", ["get", "kind"], "prev"],
+    paint: { "line-color": "#ff9d00", "line-width": 2, "line-dasharray": [2, 1.5] },
+  });
+  map.addLayer({
+    id: LYR.editLinhaMeio,
+    type: "circle",
+    source: SRC.editLinha,
+    filter: ["==", ["get", "kind"], "m"],
+    paint: { "circle-radius": 5, "circle-color": "#ffffff", "circle-opacity": 0.75, "circle-stroke-width": 1.5, "circle-stroke-color": "#ff9d00", "circle-stroke-opacity": 0.9 },
+  });
+  map.addLayer({
+    id: LYR.editLinhaVert,
+    type: "circle",
+    source: SRC.editLinha,
+    filter: ["==", ["get", "kind"], "v"],
+    paint: { "circle-radius": 7, "circle-color": "#ffffff", "circle-stroke-width": 2.5, "circle-stroke-color": "#c6740e" },
   });
 }
 

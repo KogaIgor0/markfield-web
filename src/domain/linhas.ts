@@ -194,6 +194,21 @@ export function projetarNaLinha(caminho: LatLng[], p: LatLng): { pos: LatLng; di
   return melhor;
 }
 
+/**
+ * Troca o traçado da linha (vértices movidos/incluídos/excluídos no mapa). As marcas da cerca
+ * (seccionamento/aterramento) acompanham: cada uma vai para o ponto mais próximo do traçado novo.
+ * Exige ≥ 2 vértices; senão devolve o projeto sem mudança.
+ */
+export function editarCaminhoLinha(projeto: Projeto, id: string, caminho: LatLng[]): Projeto {
+  const l = acharLinha(projeto, id);
+  if (!l || caminho.length < 2) return projeto;
+  const marcas = l.marcas?.map((m) => {
+    const pr = projetarNaLinha(caminho, m.pos);
+    return pr ? { ...m, pos: pr.pos } : m;
+  });
+  return editarLinhaLivre(projeto, id, { caminho, ...(marcas ? { marcas } : {}) });
+}
+
 /** Marca a cerca com seccionamento/aterramento no ponto da linha mais próximo do clique. */
 export function adicionarMarcaCerca(
   projeto: Projeto,

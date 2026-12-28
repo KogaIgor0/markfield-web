@@ -8,7 +8,7 @@ import { verificarPadrao } from "./domain/padrao";
 import { PainelPonto } from "./ui/PainelPonto";
 import { PainelTrecho } from "./ui/PainelTrecho";
 import { PainelLinha } from "./ui/PainelLinha";
-import { ESTILOS_LINHA, acharLinha, adicionarMarcaCerca, editarMarcaCerca, removerMarcaCerca, adicionarLinhaLivre, editarLinhaLivre, infoEstiloLinha, removerLinhaLivre } from "./domain/linhas";
+import { ESTILOS_LINHA, acharLinha, adicionarMarcaCerca, editarMarcaCerca, removerMarcaCerca, adicionarLinhaLivre, editarCaminhoLinha, editarLinhaLivre, infoEstiloLinha, removerLinhaLivre } from "./domain/linhas";
 import { importarKml, importarMkf, importarPacote, type RelatorioImport } from "./io/pacote";
 import { parseKmlRede } from "./io/kmlRede";
 import { mesclarProjetos, type RelatorioMerge } from "./domain/merge";
@@ -1730,6 +1730,7 @@ export function App() {
               atualizar(adicionarMarcaCerca(projeto, selecionadaLinha.id, marcaCercaTipo, c));
             }
           }}
+          onEditarCaminhoLinha={(id, caminho) => { if (projeto) atualizar(editarCaminhoLinha(projeto, id, caminho)); }}
           onLinhaPonto={aoPontoLinha}
           onLinhaConcluir={concluirLinha}
           ligarDeId={ligarDeId}

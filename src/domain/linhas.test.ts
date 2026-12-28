@@ -96,3 +96,30 @@ describe("mover marcas da cerca", () => {
     expect(p3.linhasLivres[0].marcas![0].sim).toBeUndefined();
   });
 });
+
+import { editarCaminhoLinha, acharLinha } from "./linhas";
+describe("editar vértices da linha", () => {
+  it("troca o caminho e as marcas da cerca acompanham o traçado novo", () => {
+    let p = projetoVazio("t");
+    const r = adicionarLinhaLivre(p, [A, B], "cerca")!;
+    p = adicionarMarcaCerca(r.projeto, r.id, "aterramento", { lat: -20.0, lng: -48.9995 });
+    // vértice B sobe ~111 m (para C): a marca, que estava no meio do trecho A–B, vai para o trecho novo A–C
+    const novo = editarCaminhoLinha(p, r.id, [A, C]);
+    const l = acharLinha(novo, r.id)!;
+    expect(l.caminho).toEqual([A, C]);
+    const m = l.marcas![0];
+    const pr = projetarNaLinha(l.caminho, m.pos)!;
+    expect(pr.distM).toBeLessThan(0.5); // continua SOBRE a linha
+    expect(m.id).toBe(p.linhasLivres[0].marcas![0].id);
+  });
+  it("recusa caminho com menos de 2 vértices", () => {
+    const r = adicionarLinhaLivre(projetoVazio("t"), [A, B], "cerca")!;
+    expect(editarCaminhoLinha(r.projeto, r.id, [A])).toBe(r.projeto);
+  });
+  it("inclui e exclui vértices", () => {
+    const r = adicionarLinhaLivre(projetoVazio("t"), [A, B], "cerca")!;
+    const com3 = editarCaminhoLinha(r.projeto, r.id, [A, C, B]);
+    expect(acharLinha(com3, r.id)!.caminho).toHaveLength(3);
+    expect(acharLinha(editarCaminhoLinha(com3, r.id, [A, B]), r.id)!.caminho).toHaveLength(2);
+  });
+});

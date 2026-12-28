@@ -35,6 +35,10 @@ export function PainelLinha({ linha, marcando, onMarcar, onRemoverMarca, onEdita
         </button>
       </div>
       <div className="vao-nota">Traçado auxiliar (não é rede): aparece na prancha e no DXF.</div>
+      <div className="vao-nota">
+        Editar no mapa: arraste as bolinhas dos vértices; arraste a bolinha clara no meio de um trecho para criar
+        um vértice; duplo clique num vértice o exclui.
+      </div>
 
       <label className="campo">
         <span>Tipo</span>
